@@ -46,7 +46,13 @@ window.ClinicalResults = (() => {
       const trace = row?.score_trace;
       const detail = details((trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
         (trace ? " · "+(trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
-      detail.append(el("p",(found?.item?.item_id || id) + (found?.paper?.pmid ? " · PMID " + found.paper.pmid : "")));
+      const origin=el("p",(found?.item?.item_id || id) + (row?.article_id ? " · "+row.article_id : ""));
+      const pmid=String(found?.paper?.pmid || row?.pmid || "");
+      if (/^[0-9]+$/.test(pmid)) {
+        const paperLink=el("a","PMID "+pmid);paperLink.href="https://pubmed.ncbi.nlm.nih.gov/"+pmid+"/";
+        paperLink.target="_blank";paperLink.rel="noopener noreferrer";origin.append(" · ",paperLink);
+      }
+      detail.append(origin);
       if (row) {
         if(trace){
           for(const line of trace.lines || []) detail.append(el("p",line));
@@ -84,6 +90,7 @@ window.ClinicalResults = (() => {
         (profile === "rrf" ? " · RRF = Σ 1/(60 + rank)" : "")));
       group.append(el("p",tr("R 为题目相关度，Q 为文献质量分量，A 为适用性分量，T 为时间分量，P 为来源惩罚。各组分数用于本次检索排序。","R represents relevance, Q the quality component, A applicability, T recency and P the source penalty.")));
       const ids = new Set();
+      group.append(el("h3",tr("送答材料（按材料包顺序）","Evidence in answer-packet order")));
       for (const [id, picked] of sources) {
         if (!(picked.item.picos || []).includes(g.id)) continue;
         ids.add(id);
