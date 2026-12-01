@@ -68,6 +68,7 @@
       ready: "Ready",
       currentRun: "Current run",
       serverConfiguredModel: "Server-configured model",
+      retrievalMethod: "Evidence search", picoChoice: "PICO extraction", picoDirect: "Direct", picoTyped: "By question type", picoMesh: "By MeSH category",
       scopeNote: "Anchor KB currently focuses on respiratory medicine; out-of-scope questions keep the uncorrected answer and are marked as insufficient evidence when Anchor cannot verify them.",
       medicalQuestion: "Medical question",
       questionPlaceholder: "Enter a medical question for Anchor verification",
@@ -401,6 +402,7 @@
       ready: "就绪",
       currentRun: "当前运行",
       serverConfiguredModel: "服务端配置模型",
+      retrievalMethod: "证据检索", picoChoice: "PICO 拆题", picoDirect: "直接拆题", picoTyped: "按临床题型", picoMesh: "按 MeSH 类目",
       scopeNote: "Anchor KB 当前主要覆盖呼吸医学；超出范围的问题会保留未校正回答，并在 Anchor 无法核验时标记为证据不足。",
       medicalQuestion: "医学问题",
       questionPlaceholder: "输入需要 Anchor 核验的医学问题",
@@ -1023,6 +1025,8 @@
 
       try {
         const payload = await Api.requestStreamedChat({
+          retrievalProfile: document.getElementById("aw-retrieval").value,
+          picoMode: document.getElementById("aw-pico-mode").value,
           apiBase,
           question,
           model,
@@ -1182,6 +1186,7 @@
       renderAuditTabs();
       renderResponsivePanels();
       renderAnchorReview();
+      window.ClinicalResults.render(state.response, root.dataset.uiLanguage);
       // Re-apply after every render: the panels rebuild their nodes, so the selected
       // claim would otherwise lose its marking and the position readout would go stale.
       applyClaimSelection();

@@ -244,6 +244,8 @@
     const body = { question: options.question };
     const model = typeof options.model === "string" ? options.model.trim() : "";
     if (model) body.llm_model = model;
+    if (options.retrievalProfile) body.retrieval_profile = options.retrievalProfile;
+    if (options.picoMode) body.pico_mode = options.picoMode;
     const pasted = typeof options.rawAnswer === "string" ? options.rawAnswer.trim() : "";
     if (pasted) body.raw_answer = pasted;
     // 推理模式和上面两个不一样：**总是**发，而且发的是布尔。界面上它是一个有

@@ -1,0 +1,120 @@
+/* Per-run structured evidence, projected by the same API that produced the answer. */
+window.ClinicalResults = (() => {
+  const gateway = "https://review.882498.xyz";
+  let transfer = null;
+  let rendered = "";
+  function el(tag, text) {
+    const n = document.createElement(tag);
+    if (text !== undefined) n.textContent = String(text);
+    return n;
+  }
+  function details(title) {
+    const n = el("details"); n.append(el("summary", title)); return n;
+  }
+  function number(value) { return value === undefined || value === null ? "—" : value; }
+  window.addEventListener("message", event => {
+    if (!transfer || event.origin !== gateway || event.source !== transfer.child || event.data !== "anchor-case-ready") return;
+    event.source.postMessage({type:"anchor-case-draft", record:transfer.record},gateway);
+  });
+  function render(response, lang) {
+    const root = document.getElementById("aw-clinical-evidence");
+    const review = response?.anchor_review;
+    const data = review?.retrieval;
+    const zh = lang === "zh" || document.documentElement.lang.startsWith("zh");
+    const tr = (cn,en) => zh ? cn : en;
+    const key = (response?.query_id || "") + (zh ? "zh" : "en");
+    if (!root || rendered === key) return;
+    rendered = key;
+    root.replaceChildren();
+    root.hidden = !data?.profile && data?.status !== "failed";
+    if (root.hidden) return;
+    root.append(el("h2",tr("本次检索与出处","Evidence and sources for this run")));
+    if (data.status === "failed") {
+      root.append(el("p",tr("未完成的环节","Incomplete stage") + " · " + data.failure_stage)); return;
+    }
+    const profile = data.profile.actual_profile;
+    root.append(el("p",profile + " · " + data.profile.version));
+    const sources = new Map();
+    for (const paper of data.papers || []) {
+      for (const item of paper.items || []) sources.set(item.item_id,{paper,item});
+    }
+    const explain = (id, group, row) => {
+      const found = sources.get(id);
+      const title = found?.paper?.title || row?.title || id;
+      const trace = row?.score_trace;
+      const detail = details((trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
+        (trace ? " · "+(trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
+      detail.append(el("p",id + (found?.paper?.pmid ? " · PMID " + found.paper.pmid : "")));
+      if (row) {
+        if(trace){
+          for(const line of trace.lines || []) detail.append(el("p",line));
+          for(const [name,ch] of [[tr("向量通道","Dense"),trace.dense],[tr("词法通道","Lexical"),trace.lexical]]){
+            if(!ch)continue;
+            detail.append(el("small",name+" · "+(ch.status==="present" ? "#"+ch.rank+" · "+tr("原分","raw score")+" "+number(ch.raw_score):
+              ch.status==="absent" ? tr("该通道未召回","Absent in this channel") : tr("该通道未留存","Channel not recorded"))+"　"));
+          }
+          if(trace.quality_detail){const q=details(tr("质量分分项","Quality components"));q.append(el("pre",JSON.stringify(trace.quality_detail,null,2)));detail.append(q);}
+        }
+        detail.append(el("p",["S","R","Rq","M","Q","A","T","P","rrf","pre_fusion_rank"].filter(k=>row[k]!=null)
+          .map(k=>k+" = "+row[k]).join("  ·  ")));
+        if (row.why) detail.append(el("p",row.why));
+        if (row.device_followup) {
+          const d = row.device_followup;
+          detail.append(el("p",tr("装置匹配 / 结局匹配 / 长期随访","Device / outcome / long follow-up")+
+            " · "+[d.device_match,d.outcome_match,d.long_followup].map(v=>v?"✓":"—").join(" / ")+
+            " · "+number(d.prior_rank)+" → "+number(row.rank)+" · "+(d.measured_followup||"")));
+        }
+      }
+      for (const q of found?.item?.quotes || []) {
+        const pages = [...new Set((q.locations || []).map(l=>l.page).filter(p=>p!=null))];
+        detail.append(el("blockquote",q.quote),el("small",q.anchor_id+(pages.length ? " · "+tr("页","page")+" "+pages.join(", ") : "")));
+      }
+      return detail;
+    };
+    for (const g of data.groups || []) {
+      const pi = (data.picos || []).find(p=>p.id===g.id);
+      const group=details(g.id+" · "+(pi?.question || tr("组内证据","Evidence in group")));
+      const gate = g.jev || {};
+      group.append(el("p","Jev · "+tr("筛前","Before")+" "+number(gate.before)+" · "+tr("保留","Kept")+" "+number(gate.after)+
+        " · "+tr("剔除","Removed")+" "+number(gate.removed)+" · "+tr("未判定","Unknown")+" "+number(gate.unknown)+
+        (gate.degraded ? " · "+tr("筛选服务降级","Filter degraded") : "")));
+      group.append(el("p","S = wR·R + wQ·Q + wA·A + wT·T − P · "+JSON.stringify(g.score_weights || {})+
+        (profile === "rrf" ? " · RRF = Σ 1/(60 + rank)" : "")));
+      const ids = new Set();
+      for (const [id, picked] of sources) {
+        if (!(picked.item.picos || []).includes(g.id)) continue;
+        ids.add(id);
+        const row=(g.items || []).find(r=>r.id===id) || (g.supplemental || []).find(r=>r.id===id);
+        const itemNode=explain(id,g,row);
+        if (!row) itemNode.append(el("p",tr("补引材料；此组未记录候选名次","Supplemental source; no pool rank recorded in this group")));
+        group.append(itemNode);
+      }
+      const all=details(tr("全部候选的组内名次和分数","All candidate ranks and scores")+" ("+(g.items||[]).length+")");
+      all.addEventListener("toggle",()=>{if (!all.open || all.dataset.loaded) return; all.dataset.loaded="1";
+        for(const row of g.items||[]) all.append(explain(row.id,g,row));
+      }); group.append(all); root.append(group);
+      for(const [title,rows] of [[tr("排序前剔除或未评分","Excluded or unscored"),g.excluded],
+                                [tr("A 引文补入","Added from A citations"),g.supplemental],
+                                [tr("其他 A 引文核查候选","Other A citation candidates"),g.citation_candidates]]){
+        if(!rows?.length)continue;const part=details(title+" ("+rows.length+")");
+        part.addEventListener("toggle",()=>{if(!part.open || part.dataset.loaded)return;part.dataset.loaded="1";
+          for(const r of rows)part.append(explain(r.id,g,r));});group.append(part);
+      }
+    }
+    if (review.source_quotes?.length) {
+      const quotes = details(tr("B 使用的逐字原句","Verbatim sources used by B"));
+      for (const q of review.source_quotes) quotes.append(el("blockquote",q.quote),el("p","PMID "+q.pmid+" · "+q.item_id+" · "+q.anchor_id+
+          " ["+q.anchor_start+","+q.anchor_end_exclusive+") · "+q.match));
+      root.append(quotes);
+    }
+    const save=el("button",tr("保存到我的错题本","Save to my casebook"));
+    save.type="button"; save.className="aw-ghost-button";
+    save.addEventListener("click",()=>{
+      const child=window.open(gateway+"/workflow/cases?capture=1","anchor_clinical_cases");
+      if (!child) return;
+      transfer={child,record:{query_id:response.query_id,question:response.question,raw_answer:response.raw_answer?.text,
+        answer:review.b_clean,references:review.references,source_quotes:review.source_quotes,retrieval:data}};
+    });root.append(save);
+  }
+  return {render};
+})();
