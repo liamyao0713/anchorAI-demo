@@ -26,14 +26,25 @@ window.ClinicalResults = (() => {
     if (!root || rendered === key) return;
     rendered = key;
     root.replaceChildren();
-    root.hidden = !data?.profile && data?.status !== "failed";
+    const validation = review?.validation?.status;
+    const extraction = data?.pico_extraction;
+    root.hidden = !data?.profile && data?.status !== "failed" && !validation && !extraction;
     if (root.hidden) return;
     root.append(el("h2",tr("本次检索与出处","Evidence and sources for this run")));
-    if (data.status === "failed") {
+    if (validation) {
+      const names = {not_run:"Not run", passed:"Passed", failed:"Failed"};
+      root.append(el("p", "Draft validation · " + (names[validation] || validation)));
+    }
+    if (extraction?.status === "partial") {
+      const omitted = (extraction.omitted_groups || []).map(x => x.index).filter(x => x != null);
+      root.append(el("p", [extraction.notice, omitted.length ? "Omitted groups: " + omitted.join(", ") : ""].filter(Boolean).join(" · ")));
+    }
+    if (data?.status === "failed") {
       root.append(el("p",tr("未完成的环节","Incomplete stage") + " · " + data.failure_stage)); return;
     }
+    if (!data?.profile) return;
     const profile = data.profile.actual_profile;
-    let profileLabel = profile;
+    let profileLabel = profile || "Method not recorded";
     if (profile === "base") {
       profileLabel = tr("MedCPT 基线（综合分 S 排序）", "MedCPT baseline (S ranking)") + " · base";
     } else if (profile === "native_pico_a" && data.profile.selection === "implicit_native") {
@@ -72,6 +83,11 @@ window.ClinicalResults = (() => {
         detail.append(el("p",["S","R","Rq","M","Q","A","T","P","rrf","pre_fusion_rank"].filter(k=>row[k]!=null)
           .map(k=>k+" = "+row[k]).join("  ·  ")));
         if (row.why) detail.append(el("p",row.why));
+        if ("sent_to_b_in_group" in row) {
+          const membership = row.sent_to_b_in_group;
+          detail.append(el("p", "In this group's final answer packet · " +
+            (membership == null ? "Not recorded" : membership ? "Yes" : "No")));
+        }
         if (row.device_followup) {
           const d = row.device_followup;
           detail.append(el("p",tr("装置匹配 / 结局匹配 / 长期随访","Device / outcome / long follow-up")+

@@ -152,13 +152,38 @@
 
   function completeRun(state, payload, viewModel, completedAt) {
     const next = cloneState(state);
-    next.status = "completed";
+    const review = payload && payload.anchor_review;
+    const extraction = review?.retrieval?.pico_extraction;
+    const incomplete = review?.completed === false || review?.retrieval?.status === "failed"
+      || review?.validation?.status === "failed" || review?.validation?.source_quotes_status === "failed";
+    const unrecorded = review && review.completed == null && !incomplete;
+    const code = review?.fallback_code;
+    const noEvidence = incomplete && (code === "no_evidence" || code === "no_group_evidence");
+    const partialGroups = !incomplete && extraction?.status === "partial";
+    next.status = noEvidence ? "no_evidence" : incomplete ? "incomplete" : unrecorded ? "unrecorded" : partialGroups ? "partial" : "completed";
+    next.retryReview = incomplete
+      ? (review?.retryable ?? (review?.retrieval?.status === "failed"))
+      : partialGroups && extraction.retryable === true;
+    next.notice = {
+      incomplete: "reviewIncomplete",
+      no_evidence: "reviewNoUsableEvidence",
+      partial: "reviewMissingGroups",
+      unrecorded: "reviewStatusUnrecorded",
+    }[next.status] || (review?.completed && payload.corrected_answer?.evidence_status === "partial"
+      ? "reviewCompletedPartialCoverage" : "verificationCompleted");
     next.completedAt = completedAt || new Date().toISOString();
     next.response = payload || null;
     next.viewModel = viewModel || null;
     next.rawAnswer = payload && payload.raw_answer ? payload.raw_answer : next.rawAnswer;
     next.error = null;
     next.phases = next.phases.map((phase) => {
+      if (incomplete) {
+        if (phase.key === "raw_generation" && next.rawAnswer) return { ...phase, status: "completed" };
+        if (phase.key === "retrieval" && review?.retrieval?.status === "failed") return { ...phase, status: "failed" };
+        if (phase.key === "retrieval" && (noEvidence || review?.retrieval?.status === "completed")) return { ...phase, status: "completed" };
+        if (phase.key === "correction" && review?.b_call_count > 0) return { ...phase, status: "failed" };
+        return { ...phase, status: phase.status === "completed" ? "completed" : "skipped" };
+      }
       if (phase.status === "pending" || phase.status === "running") {
         return Object.assign({}, phase, { status: "completed" });
       }

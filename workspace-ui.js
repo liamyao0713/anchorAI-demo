@@ -245,6 +245,10 @@
       completed: "Completed",
       failedFallback: "Request failed",
       verificationCompleted: "Verification completed.",
+      reviewNoUsableEvidence: "No usable evidence. The original answer is shown.",
+      reviewMissingGroups: "Review incomplete. Some question groups were omitted.",
+      reviewStatusUnrecorded: "Verification status not recorded.",
+      reviewCompletedPartialCoverage: "Verification completed with partial evidence coverage.",
       apiInvalid: "API Base URL must be a valid http or https URL.",
       apiSaved: "API Base URL saved. Existing run results were cleared.",
       apiDefaultRestored: "Default API Base URL restored.",
@@ -724,6 +728,7 @@
     let activeTimeout = null;
     let userCancelled = false;
     let lastQuestion = "";
+    let lastRequest = null;
     let apiBase = initialApiBase();
     let connection = { status: "checking", health: null, ready: null, dependencies: {}, error: null };
     let correctionCategory = "all";
@@ -784,7 +789,10 @@
       refs.copyQuestionButton.addEventListener("click", () => copyValue(refs.questionInput.value, t("questionCopied")));
       refs.retryButton.addEventListener("click", () => {
         if (lastQuestion) refs.questionInput.value = lastQuestion;
-        submitCurrentQuestion();
+        const retry = state.retryReview && lastRequest
+          ? { ...lastRequest, rawAnswer: state.response?.raw_answer?.text || lastRequest.rawAnswer }
+          : null;
+        submitCurrentQuestion(retry);
       });
       refs.cancelButton.addEventListener("click", cancelCurrentRun);
 
@@ -989,7 +997,7 @@
       window.scrollTo({ top: Math.max(0, top), behavior });
     }
 
-    async function submitCurrentQuestion() {
+    async function submitCurrentQuestion(retry = null) {
       const question = refs.questionInput.value.trim();
       if (state.status === "running") return;
       if (!question) {
@@ -999,7 +1007,7 @@
       }
       // 开了粘贴模式却没贴东西，就是什么都没要求——与其发一个会退回生成的请求，
       // 不如当场说清楚。
-      if (pasteModeOn() && !refs.pasteInput.value.trim()) {
+      if (!retry && pasteModeOn() && !refs.pasteInput.value.trim()) {
         renderInlineError(t("pasteRequired"));
         refs.pasteInput.focus();
         return;
@@ -1014,7 +1022,7 @@
       activeController = new AbortController();
       // 开推理的那一次后端预算就更长，所以本地的中断计时器也要跟着放长——否则
       // 后端还在跑、浏览器已经把请求掐了，用户看到「请求已取消」，而那笔钱照样花了。
-      const anchorReasoning = reasoningOn();
+      const anchorReasoning = retry ? retry.anchorReasoning : reasoningOn();
       activeTimeout = window.setTimeout(() => {
         if (activeController) activeController.abort();
       }, Api.requestTimeoutMs(anchorReasoning));
@@ -1022,16 +1030,15 @@
 
       const model = selectedModel();
       const rawAnswer = pasteModeOn() ? refs.pasteInput.value.trim() : "";
+      lastRequest = retry || {
+        retrievalProfile: document.getElementById("aw-retrieval").value,
+        picoMode: document.getElementById("aw-pico-mode").value,
+        apiBase, question, model, rawAnswer, anchorReasoning,
+      };
 
       try {
         const payload = await Api.requestStreamedChat({
-          retrievalProfile: document.getElementById("aw-retrieval").value,
-          picoMode: document.getElementById("aw-pico-mode").value,
-          apiBase,
-          question,
-          model,
-          rawAnswer,
-          anchorReasoning,
+          ...lastRequest,
           signal: activeController.signal,
           onStage: (stage) => {
             state = State.recordStage(state, stage, new Date().toISOString());
@@ -1073,7 +1080,7 @@
         });
         state = State.completeRun(state, payload, vm, completedAt);
         renderAll();
-        showToast(t("verificationCompleted"));
+        showToast(t(state.notice));
       } catch (error) {
         const info = userCancelled ? Api.buildErrorInfo("CANCELLED", null, null) : Api.errorInfoFromException(error);
         state = userCancelled ? State.cancelRun(state, new Date().toISOString()) : State.failRun(state, info, new Date().toISOString());
@@ -1362,7 +1369,7 @@
       refs.runButton.disabled = running || !question;
       refs.runButton.textContent = running ? t("runningVerification") : t("runVerification");
       refs.cancelButton.hidden = !running;
-      refs.retryButton.hidden = running || !lastQuestion || state.status !== "failed";
+      refs.retryButton.hidden = running || !lastQuestion || !(state.retryReview || (state.status === "failed" && state.error?.retryable !== false));
       refs.copyQuestionButton.disabled = !question;
       // 跑着的时候冻住这个开关：请求体已经发出去了，中途拨动它只会让界面说的
       // 和这一次实际用的模式不一样。
@@ -2591,7 +2598,7 @@
     function statusText() {
       if (state.status === "idle") return t("idle");
       if (state.status === "running") return t("serverProcessing");
-      if (state.status === "completed") return t("completed");
+      if (state.notice) return t(state.notice);
       if (state.status === "failed" && state.error) return `${state.error.code || "FAILED"}: ${localizedErrorMessage(state.error) || t("failedFallback")}`;
       return state.status;
     }
