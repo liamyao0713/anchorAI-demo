@@ -33,7 +33,13 @@ window.ClinicalResults = (() => {
       root.append(el("p",tr("未完成的环节","Incomplete stage") + " · " + data.failure_stage)); return;
     }
     const profile = data.profile.actual_profile;
-    root.append(el("p",profile + " · " + data.profile.version));
+    let profileLabel = profile;
+    if (profile === "base") {
+      profileLabel = tr("MedCPT 基线（综合分 S 排序）", "MedCPT baseline (S ranking)") + " · base";
+    } else if (profile === "native_pico_a" && data.profile.selection === "implicit_native") {
+      profileLabel = tr("原生 MedCPT 综合分 S（未指定算法）", "Native MedCPT S ranking (no method specified)") + " · native_pico_a";
+    }
+    root.append(el("p",[profileLabel, data.profile.version].filter(Boolean).join(" · ")));
     const prefix = data.snapshot_id ? data.snapshot_id + ":" : "";
     const localId = id => prefix && typeof id==="string" && id.startsWith(prefix) ? id.slice(prefix.length) : id;
     const sources = new Map();
