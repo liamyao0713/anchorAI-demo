@@ -1031,7 +1031,7 @@
       const model = selectedModel();
       const rawAnswer = pasteModeOn() ? refs.pasteInput.value.trim() : "";
       lastRequest = retry || {
-        selectionRules: {disease_first:document.getElementById("aw-disease-first")?.value,disease_include_untagged:document.getElementById("aw-disease-unknown")?.value,intervention_required:document.getElementById("aw-required")?.value,pico_swap:document.getElementById("aw-swap")?.value},
+        selectionRules: {jev_enabled:document.getElementById("aw-jev")?.value,disease_first:document.getElementById("aw-disease-first")?.value,disease_include_untagged:document.getElementById("aw-disease-unknown")?.value,intervention_required:document.getElementById("aw-required")?.value,pico_swap:document.getElementById("aw-swap")?.value},
         retrievalProfile: document.getElementById("aw-retrieval").value,
         picoMode: document.getElementById("aw-pico-mode").value,
         apiBase, question, model, rawAnswer, anchorReasoning,
