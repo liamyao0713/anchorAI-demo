@@ -248,7 +248,7 @@
       reviewNoUsableEvidence: "No usable evidence. The original answer is shown.",
       reviewMissingGroups: "Review incomplete. Some question groups were omitted.",
       reviewStatusUnrecorded: "Verification status not recorded.",
-      reviewCompletedPartialCoverage: "Verification completed with partial evidence coverage.",
+      reviewCompletedPartialCoverage: "Coverage is partial. Unchanged claims and figures may remain unverified.",
       apiInvalid: "API Base URL must be a valid http or https URL.",
       apiSaved: "API Base URL saved. Existing run results were cleared.",
       apiDefaultRestored: "Default API Base URL restored.",
