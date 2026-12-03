@@ -38,7 +38,7 @@ function backgroundView(parent,groups,opts,zh=true){
  const node=(p,t,s)=>{const e=document.createElement(t);if(s!=null)e.textContent=s;p.append(e);return e};
  const view=(p,s)=>{let d=node(p,'details');d.style.overflowWrap='anywhere';node(d,'summary',s);return d};
  const plain=v=>Array.isArray(v)?v.map(plain).join(' · '):v&&typeof v==='object'?Object.entries(v).map(([k,x])=>k+' '+plain(x)).join(' · '):String(v??'');
- if(opts){node(parent,'p',[['intervention_required',tr('干预匹配','Intervention match')],['pico_swap',tr('保守替换','Conservative replacement')]].map(([k,t])=>t+' '+(opts[k]?.enabled===true?tr('开','on'):opts[k]?.enabled===false?tr('关','off'):tr('未记录','unknown'))).join(' · '))}
+ if(opts){node(parent,'p',[['intervention_required',tr('干预匹配','Intervention match')],['pico_swap',tr('保守替换','Conservative replacement')],['disease_first',tr('病种优先请求','Disease-first request')],['disease_include_untagged',tr('优先时未标共同竞争','Include untagged when eligible')]].map(([k,t])=>t+' '+(opts[k]?.enabled===true?tr('开','on'):opts[k]?.enabled===false?tr('关','off'):tr('未记录','unknown'))).join(' · '))}
  for(const g of groups||[]){
   const rows=g.background;if(!Array.isArray(rows))continue;
   const d=view(parent,g.id+' · '+tr('背景材料','Background only')+' · '+rows.length);
@@ -208,6 +208,21 @@ function backgroundView(parent,groups,opts,zh=true){
       const pi = (data.picos || []).find(p=>p.id===g.id);
       const group=details(g.id+" · "+(pi?.question || tr("组内证据","Evidence in group")));showIntervention(group,g);showMatches(group,g);
       const gate = g.jev || {};
+      const ds=g.disease_scope;
+      if(ds){
+        const status=ds.applied?tr('先限定病种，再分路召回','Disease scope before retrieval')+' · '+ds.allowed+' / '+ds.eligible+' · '+(ds.requested||[]).join(', '):ds.enabled?tr('本组未识别病种，仍用全库','No disease identified in this group, used full library'):tr('先全库召回，再筛病种','Global retrieval before disease filtering');
+        group.append(el('p',status));
+        if(ds.applied){const d=details(tr('查看两路原全库名次','Original full-library channel ranks'));
+          for(const key of ['dense','lexical']){const list=details(key==='dense'?tr('向量','Dense'):tr('词法','Lexical'));
+            const refs=new Map([...(g.items||[]),...(g.excluded||[])].map(x=>[x.id,x.pmid]));
+            const search=el('input'),rows=el('div');search.placeholder=tr('查 PMID 或条目编号','Search PMID or item ID');list.append(search,rows);
+            const ordered=Object.entries(ds[key+'_global_rank']||{}).sort((a,b)=>a[1]-b[1]);
+            search.oninput=()=>{rows.replaceChildren();ordered.forEach(([id,n],i)=>{
+              const text=tr('本路','Channel')+' #'+(i+1)+' · '+tr('全库','Global')+' #'+n+(refs.get(id)?' · PMID '+refs.get(id):'')+' · '+id;
+              if(text.toLowerCase().includes(search.value.trim().toLowerCase()))rows.append(el('p',text));
+            })};search.oninput();
+            d.append(list)}group.append(d)}
+      }
       group.append(el("p","Jev · "+tr("筛前","Before")+" "+number(gate.before)+" · "+tr("保留","Kept")+" "+number(gate.after)+
         " · "+tr("剔除","Removed")+" "+number(gate.removed)+" · "+tr("未判定","Unknown")+" "+number(gate.unknown)+
         (gate.degraded ? " · "+tr("筛选服务降级","Filter degraded") : "")));

@@ -244,7 +244,7 @@
     const body = { question: options.question };
     const model = typeof options.model === "string" ? options.model.trim() : "";
     if (model) body.llm_model = model;
-    for (const name of ['intervention_required','pico_swap']){
+    for (const name of ['intervention_required','pico_swap','disease_first','disease_include_untagged']){
       const v=options.selectionRules?.[name]; if(v==='on'||v==='off')body[name]=v==='on';
     }
     if (options.retrievalProfile) body.retrieval_profile = options.retrievalProfile;

@@ -9,13 +9,13 @@
   <link rel="stylesheet" href="cases.css?v=20261201-scores2">
   <script src="demo-cases.js?v=20261201-scores2" defer></script>
   <script src="demo-replay.js?v=20261201-scores2" defer></script>
-  <script src="workspace-api.js?v=selection3" defer></script>
+  <script src="workspace-api.js?v=recall-order1" defer></script>
   <script src="workspace-adapter.js?v=20261201-scores2" defer></script>
   <script src="workspace-state.js?v=20261202-review-outcome" defer></script>
   <script src="workspace-export.js?v=20261201-scores2" defer></script>
   <script src="anchor-review.js?v=20261201-scores2" defer></script>
-  <script src="clinical-results.js?v=citation-check-3" defer></script>
-  <script src="workspace-ui.js?v=selection3" defer></script>
+  <script src="clinical-results.js?v=recall-order1" defer></script>
+  <script src="workspace-ui.js?v=recall-order1" defer></script>
 </head>
 <body class="anchor-workspace-mode">
 <main id="anchor-workspace" class="aw-shell" data-run-state="idle" data-ui-language="en">
@@ -214,8 +214,8 @@
         </select>
         <details style="flex-basis:100%;padding:.4rem;max-width:100%">
           <summary>Evidence selection · 证据选材</summary>
-          <p>Both rules are on by default. Background is listed separately and cannot support an answer on its own.<br>默认双开。背景另列，不送答。使用个人配置时沿用其设置。</p>
-          <label for="aw-required">Intervention match · 干预匹配</label>
+          <p>Intervention matching and conservative replacement default to on. Disease-first retrieval is optional and defaults to off. Without a recognized disease the full library is used. Background is listed separately and cannot support an answer on its own.<br>干预匹配与保守替换默认开，病种优先默认关。未识别病种时沿用全库。背景另列，不送答。使用个人配置时沿用其设置。</p>
+          <label for="aw-disease-first">Limit by disease before retrieval · 病种优先（默认关）</label><select id="aw-disease-first" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select><details><summary>Untagged studies · 未标病种</summary>Only when disease-first and untagged studies are allowed. Off keeps fallback only. 仅在病种优先且允许未标时适用，关闭时仅作空组候补。<label for="aw-disease-unknown">Include alongside matches · 与匹配项共同竞争</label><select id="aw-disease-unknown" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select></details><label for="aw-required">Intervention match · 干预匹配</label>
           <select id="aw-required" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select>
           <label for="aw-swap">Conservative replacement · 保守替换</label>
           <select id="aw-swap" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select>
