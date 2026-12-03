@@ -1031,6 +1031,7 @@
       const model = selectedModel();
       const rawAnswer = pasteModeOn() ? refs.pasteInput.value.trim() : "";
       lastRequest = retry || {
+        selectionRules: {intervention_required:document.getElementById("aw-required")?.value,pico_swap:document.getElementById("aw-swap")?.value},
         retrievalProfile: document.getElementById("aw-retrieval").value,
         picoMode: document.getElementById("aw-pico-mode").value,
         apiBase, question, model, rawAnswer, anchorReasoning,

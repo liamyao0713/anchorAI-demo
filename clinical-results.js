@@ -28,9 +28,83 @@ window.ClinicalResults = (() => {
     root.replaceChildren();
     const validation = review?.validation?.status;
     const extraction = data?.pico_extraction;
-    root.hidden = !data?.profile && data?.status !== "failed" && !validation && !extraction;
+    root.hidden = !data?.intervention_scope && !data?.profile && data?.status !== "failed" && !validation && !extraction;
     if (root.hidden) return;
     root.append(el("h2",tr("本次检索与出处","Evidence and sources for this run")));
+    const readable=v=>v==null?'—':Array.isArray(v)?v.map(readable).join(' / '):typeof v==='object'?Object.entries(v).map(([k,x])=>k+' '+readable(x)).join(' · '):String(v);
+    const scope=data?.intervention_scope;
+function backgroundView(parent,groups,opts,zh=true){
+ const tr=(a,b)=>zh?a:b;
+ const node=(p,t,s)=>{const e=document.createElement(t);if(s!=null)e.textContent=s;p.append(e);return e};
+ const view=(p,s)=>{let d=node(p,'details');d.style.overflowWrap='anywhere';node(d,'summary',s);return d};
+ const plain=v=>Array.isArray(v)?v.map(plain).join(' · '):v&&typeof v==='object'?Object.entries(v).map(([k,x])=>k+' '+plain(x)).join(' · '):String(v??'');
+ if(opts){node(parent,'p',[['intervention_required',tr('干预匹配','Intervention match')],['pico_swap',tr('保守替换','Conservative replacement')]].map(([k,t])=>t+' '+(opts[k]?.enabled===true?tr('开','on'):opts[k]?.enabled===false?tr('关','off'):tr('未记录','unknown'))).join(' · '))}
+ for(const g of groups||[]){
+  const rows=g.background;if(!Array.isArray(rows))continue;
+  const d=view(parent,g.id+' · '+tr('背景材料','Background only')+' · '+rows.length);
+  node(d,'p',tr('这些条目只供核对上下文，未作为本组回答材料，不占用临床预算。请核对实际干预、对照和结局。','For context only. Excluded from this group’s answer material and clinical budget. Check the intervention, comparator and outcome.'));
+  const q=node(d,'input');q.type='search';q.placeholder=tr('筛选标题、PMID、原因或原句','Filter title, PMID, reason or excerpt');q.style.maxWidth='100%';q.setAttribute('aria-label',q.placeholder);q.hidden=rows.length<5;
+  const cards=rows.map(v=>{
+    const e=view(d,[v.rank?'#'+v.rank:'',v.title,v.pmid?'PMID '+v.pmid:''].filter(Boolean).join(' · '));
+    node(e,'p',tr('未满足本组完整干预条件。判定依据 ','Insufficient evidence of the requested intervention. Recorded reason ')+String(v.reason||'').replaceAll('_',' '));
+    for(const [k,x] of Object.entries(v.observed||{}))if(plain(x))node(e,'p',({I:tr('干预','Intervention'),C:tr('对照','Comparator'),O:tr('结局','Outcome'),P:tr('人群','Population')})[k]+' · '+plain(x));
+    if(/^\d+$/.test(String(v.pmid))){const a=node(e,'a','PubMed '+v.pmid);a.href='https://pubmed.ncbi.nlm.nih.gov/'+v.pmid+'/';a.target='_blank';a.rel='noopener noreferrer'}
+    for(const a of v.quotes||[]){node(e,'blockquote',a.quote).style.whiteSpace='pre-wrap';node(e,'p',plain(a.locations)||tr('页码未记录','Page not recorded'));node(e,'small',a.anchor_id)}
+    node(e,'p',[v.item_id,v.doi,v.snapshot_id].filter(Boolean).join(' · '));return e
+  });
+  q.oninput=()=>cards.forEach(e=>e.hidden=!e.textContent.toLowerCase().includes(q.value.trim().toLowerCase()));
+ }
+}
+
+    backgroundView(root,scope?.groups,data?.program_origin?.selection_options,zh);
+    if(scope){
+      const box=el('section','');box.style.overflowWrap='anywhere';
+      box.append(el('h3',tr('干预与材料范围','Intervention and evidence coverage')));
+      for(const g of scope.groups||[]){
+        box.append(el('p',g.id+' · '+(g.count===0?tr('本组没有可用于回答的材料。不能据此断言无效。','No usable material for this group. This does not establish lack of effect.'):tr('本组材料 ','Material assigned to this group ')+readable(g.count))));
+      }
+      if(scope.notice_en)box.append(el('p',scope.notice_en));
+      const only=scope.verification_only;
+      if(Array.isArray(only)){
+        const list=details(tr('仅供核查原答引文，未交给 B','Original citation checks only, withheld from B')+' · '+only.length);
+        const papers=new Map();
+        for(const row of only){
+          const key=[row.title,row.pmid&&'PMID '+row.pmid].filter(Boolean).join(' · ')||tr('书目未存','Bibliography unavailable');
+          if(!papers.has(key))papers.set(key,[]);
+          papers.get(key).push(row.item_id);
+        }
+        for(const [title,ids] of papers){
+          const paper=details(title+' · '+ids.length);
+          for(const id of ids)paper.append(el('p',id||'—'));
+          list.append(paper);
+        }
+        box.append(list);
+      }
+      box.append(el('small',tr('通过干预条件仍需核对人群、对照、结局和随访。入包不保证最终引用。','Check population, comparator, endpoint and follow-up separately. Inclusion does not imply citation.')));
+      root.append(box);
+    }
+    const ivName=x=>zh?({"no_positive_arm": "未找到实际使用目标干预的比较臂", "missing_arms": "原条目未提供比较臂", "multiple_values_not_aligned": "多个取值不能可靠配对", "explicit_arm": "比较臂明确包含目标干预", "no_specific_intervention": "本组不限定特定干预", "mention_or_ambiguous_arm": "仅提及或无法确认实际用药", "negated_or_unclear": "否定或含义不明", "treatment_action_unconfirmed": "干预动作不符或未明", "duration_unconfirmed": "干预时长未确认", "comparator_unconfirmed": "对照未确认", "comparator_action_unconfirmed": "对照动作未确认", "comparator_duration_unconfirmed": "对照时长未确认", "not_single_agent": "未证实为单药", "unmatched_combination": "联合方案不符", "shared_background": "两臂共有背景治疗", "target_present_context_only": "仅背景中出现目标干预", "withdrawal_not_administration": "停药与给药不同", "forward": "正向比较", "reverse": "反向比较", "unknown": "方向未定", "other_comparator_combination": "对照组合不符"}[x]||x):String(x||"").replaceAll("_"," ");
+    const interventionText=v=>[v.status==="not_required"?tr("本组不限定干预","No restriction"):v.eligible===true?tr('符合干预条件','Intervention eligible'):v.eligible===false?tr('未满足干预条件','Intervention not confirmed'):tr('未判','Not assessed'),ivName(v.reason),ivName(v.direction),v.observed].filter(Boolean).map(readable).join(' · ');
+    const showIntervention=(group,g)=>{
+      const v=g.pico_match?.intervention;if(!v)return;
+      group.append(el('p',v.required?tr('要求明确干预依据','Positive intervention evidence required'):tr('本组未启用明确干预限制','No specific intervention restriction for this group')));
+      if(v.target)group.append(el('p',tr('目标干预 ','Target intervention ')+readable(v.target)));
+      const n=v.own_before_budget?.length,cap=g.pico_match.limit;
+      if(n!=null)group.append(el('p',tr('预算前自选 ','Selected before budget ')+n+(cap!=null?tr('，上限 ',' of ')+cap:'')+(v.required&&n<cap?tr('。不强行补足。',' . Unfilled slots are allowed.') : '')));
+      const final=scope?.groups?.find(x=>x.id===g.id);
+      if(Array.isArray(v.support_before_budget))group.append(el('p',tr('预算前独立核准支持 ','Additional support before budget ')+v.support_before_budget.length));
+      if(final&&Array.isArray(final.support_ids)&&Array.isArray(final.self_ids)){
+        group.append(el('p',tr('预算后自选 ','Retained selections ')+final.self_ids.length+tr('，独立核准支持 ',' · additional support ')+final.support_ids.length));
+        if(final.support_ids.length){
+          const section=details(tr('查看核准支持条目','View supporting items'));
+          for(const id of final.support_ids)section.append(el('p',id));
+          section.style.overflowWrap='anywhere';group.append(section);
+        }
+      }
+      if(final)group.append(el('p',tr('预算后本组材料 ','Assigned after budget ')+final.count));
+    };
+
+
     if (validation) {
       const names = {not_run:"Not run", passed:"Passed", failed:"Failed"};
       root.append(el("p", "Draft validation · " + (names[validation] || validation)));
@@ -71,7 +145,7 @@ window.ClinicalResults = (() => {
     };
     const showMatches=(group,g)=>{
       const m=g.pico_match;if(!m)return;
-      if(!m.swap&&!m.strict){group.append(el('p',tr('本组关闭匹配调整','Matching adjustment off')));return;}
+      if(!m.swap&&!m.strict){if(m.intervention)return;group.append(el('p',tr('本组关闭匹配调整','Matching adjustment off')));return;}
       group.append(el('p',m.version+' · '+tr('匹配规则调整选材，不改变原分和排名。变动条目对或限制数 ','Matching changes selection only. Replacements or restrictions ')+(m.changes||[]).length+tr('。补引及篇幅裁剪后，以最终材料包为准。','. Check the final packet after supplements and trimming.')));
       for(const c of m.changes||[]){
         const d=details(tr('查看变动','Inspect change')+' · '+(m.rows[c.out]?.before_rank??'—')+' ← '+(m.rows[c.in]?.before_rank??'—'));
@@ -122,13 +196,16 @@ window.ClinicalResults = (() => {
         const pages = [...new Set((q.locations || []).map(l=>l.page).filter(p=>p!=null))];
         detail.append(el("blockquote",q.quote),el("small",q.anchor_id+(pages.length ? " · "+tr("页","page")+" "+pages.join(", ") : "")));
       }
+      const v=group?.pico_match?.intervention?.rows?.[localId(id)];
+      if(v){const p=el('p',interventionText(v));p.style.overflowWrap='anywhere';detail.insertBefore(p,detail.children[1]||null);}
+      if(scope?.verification_only?.some(x=>localId(x.item_id)===localId(id)))detail.insertBefore(el('p',tr('仅核查原答引文，未作为临床材料交给 B','Citation check only, withheld from B')),detail.children[1]||null);
       const m=group?.pico_match?.rows?.[localId(id)];
       if(m){const p=el('p',matchText(m));p.style.overflowWrap='anywhere';detail.insertBefore(p,detail.children[1]||null);}
       return detail;
     };
     for (const g of data.groups || []) {
       const pi = (data.picos || []).find(p=>p.id===g.id);
-      const group=details(g.id+" · "+(pi?.question || tr("组内证据","Evidence in group")));showMatches(group,g);
+      const group=details(g.id+" · "+(pi?.question || tr("组内证据","Evidence in group")));showIntervention(group,g);showMatches(group,g);
       const gate = g.jev || {};
       group.append(el("p","Jev · "+tr("筛前","Before")+" "+number(gate.before)+" · "+tr("保留","Kept")+" "+number(gate.after)+
         " · "+tr("剔除","Removed")+" "+number(gate.removed)+" · "+tr("未判定","Unknown")+" "+number(gate.unknown)+
