@@ -158,8 +158,9 @@ function backgroundView(parent,groups,opts,zh=true){
       const found = sources.get(localId(id));
       const title = found?.paper?.title || row?.title || id;
       const trace = row?.score_trace;
-      const detail = details((trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
-        (trace ? " · "+(trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
+      const verificationRank=trace?.rank_scope==="citation_verification";
+      const detail = details((verificationRank?tr("仅核引 · 核引名次 ","Citation check only · citation rank ")+(trace.rank??"—")+" · ":trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
+        (trace ? " · "+(verificationRank?tr("核引 S","Citation S"):trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
       const origin=el("p",(found?.item?.item_id || id) + (row?.article_id ? " · "+row.article_id : ""));
       const pmid=String(found?.paper?.pmid || row?.pmid || "");
       if (/^[0-9]+$/.test(pmid)) {
@@ -228,7 +229,7 @@ function backgroundView(parent,groups,opts,zh=true){
         for(const row of g.items||[]) all.append(explain(row.id,g,row));
       }); group.append(all); root.append(group);
       for(const [title,rows] of [[tr("排序前剔除或未评分","Excluded or unscored"),g.excluded],
-                                [tr("A 引文补入","Added from A citations"),g.supplemental],
+                                [tr("A 引文核查与补引","A citation checks and supplements"),g.supplemental],
                                 [tr("其他 A 引文核查候选","Other A citation candidates"),g.citation_candidates]]){
         if(!rows?.length)continue;const part=details(title+" ("+rows.length+")");
         part.addEventListener("toggle",()=>{if(!part.open || part.dataset.loaded)return;part.dataset.loaded="1";
