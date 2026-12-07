@@ -178,7 +178,7 @@
 
   async function requestStreamedChat(options) {
     const replay = typeof window !== "undefined" ? window.AnchorDemoReplay : null;
-    const prepared = !options.retrievalProfile && replay && replay.match(options.question, options);
+    const prepared = !options.retrievalProfile && !options.selection_policy && replay && replay.match(options.question, options);
     if (prepared) return replay.play(prepared, options);
     const response = await fetch(buildApiUrl(options.apiBase, STREAM_CHAT_PATH), {
       method: "POST",
@@ -247,6 +247,7 @@
     for (const name of ['jev_enabled','intervention_required','pico_swap','disease_first','disease_include_untagged']){
       const v=options.selectionRules?.[name]; if(v==='on'||v==='off')body[name]=v==='on';
     }
+    if (options.selection_policy) body.selection_policy = options.selection_policy;
     if (options.retrievalProfile) body.retrieval_profile = options.retrievalProfile;
     if (options.picoMode) body.pico_mode = options.picoMode;
     const pasted = typeof options.rawAnswer === "string" ? options.rawAnswer.trim() : "";

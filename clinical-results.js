@@ -1,4 +1,48 @@
 /* Per-run structured evidence, projected by the same API that produced the answer. */
+/* Read-only display of this run's archived retrieval decisions. */
+const RetrievalReceipt = (() => {
+ const modes={native:['原生选材','Native selection'],type_only:['按条目校正研究类型','Item-level design correction'],priority:['按题型优先','Question-type priority'],corrected_priority:['校正后按题型优先','Design correction and priority'],family:['类内评分后按题型优先','Within-family scoring and priority']};
+ const reasons={postrank_disease:['精排后病种筛除','Disease mismatch after scoring'],postrank_jev_rejected:['精排后 Jev 未保留','Withheld by post-ranking Jev'],outside_postrank_review:['在本组精排后核验窗口之外','Outside the group review window'],outside_selection_window:['在选材窗口之外','Outside selection window'],preferred:['按优先次序选择','Priority selection'],supplement:['补足材料','Supplement'],generic:['按通用次序选择','Generic selection'],native:['原生次序','Native order']};
+ function point(parent,text,tag='p'){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+ const label=(map,x,zh)=>map[x]?.[zh?0:1]??x??(zh?'未记录':'unrecorded');
+ function group(parent,g,zh=true){
+  const f=g?.fusion_entry,s=g?.selection_policy;
+  const line=(cn,en)=>point(parent,zh?cn:en);
+  if(f?.effective==='full_rrf'){
+   const n=x=>x??'—', p=g.postrank_review, d=g.postrank_disease;
+   line('全库入口：向量 '+n(f.dense_total)+' 条，词法 '+n(f.lexical_total)+' 条。双路倒数名次之和 ≥ '+n(f.tau)+'，本组 '+n(f.admitted)+' 条进入精排。','Full-index entry: '+n(f.dense_total)+' dense and '+n(f.lexical_total)+' lexical. Combined reciprocal rank ≥ '+n(f.tau)+' admitted '+n(f.admitted)+' items.');
+   if(d?.before!=null)line('精排后病种核查 '+d.before+' → '+n(d.after)+' 条。','After scoring, disease check: '+d.before+' → '+n(d.after)+'.');
+   if(p)line('精排后 Jev '+(p.enabled?'开启':'关闭')+'，核验 '+n(p.reviewed)+' 条，未核验 '+n(p.not_reviewed)+' 条。','Post-ranking Jev '+(p.enabled?'on':'off')+': reviewed '+n(p.reviewed)+', not reviewed '+n(p.not_reviewed)+'.');
+  }
+  if(s?.effective){
+   const extra=s.requested!==s.effective? (' · '+(zh?'请求 ':'Requested ')+label(modes,s.requested,zh)+' · '+(s.reason??'')):'';
+   line('实际选材：'+label(modes,s.effective,true)+extra,'Effective selection: '+label(modes,s.effective,false)+extra);
+  }
+ }
+ function item(parent,r,zh=true){
+  const f=r?.fusion_entry, s=r?.study_selection, n=x=>x??'—';
+  if(f)point(parent,(zh?'全库入口 · 向量第 ':'Index entry · dense #')+n(f.dense_rank)+(zh?'，词法第 ':' · lexical #')+n(f.lexical_rank)+(zh?'，入口融合分 ':' · entry fusion ')+n(f.score)+(zh?'，入口第 ':' · entry #')+n(f.rank));
+  if(s)point(parent,(zh?'研究类别 ':'Study family ')+n(s.family)+(zh?' · 类内分 ':' · family score ')+n(s.class_score??s.formula?.score)+(zh?' · 类内名次 ':' · family rank ')+n(s.within_rank)+(zh?' · 选材次序 ':' · selection position ')+n(s.position)+' · '+label(reasons,s.reason,zh)+(s.sent_in_group==null?'':s.sent_in_group?(zh?' · 已送本组回答':' · sent for group'):(zh?' · 未送本组回答':' · withheld from group')));
+  if(reasons[r?.why])point(parent,label(reasons,r.why,zh));
+ }
+ function totals(groups){
+  if(!Array.isArray(groups)||!groups.length)return null;
+  const unique=new Set();let memberships=0;
+  for(const g of groups){const f=g.fusion_entry;if(!f||!Number.isInteger(f.admitted)||!Array.isArray(g.items))return null;
+   const ids=new Set(g.items.filter(x=>x.fusion_entry&&x.id).map(x=>x.id));if(ids.size!==f.admitted)return null;
+   for(const id of ids)unique.add(id);memberships+=ids.size}
+  return {unique:unique.size,memberships};
+ }
+ function run(parent,t,zh=true){if(t)point(parent,(zh?'全题达线 ':'Across groups: ')+t.memberships+(zh?' 组次，按证据去重 ':' memberships, ')+t.unique+(zh?' 条。':' unique items.'))}
+ function budget(parent,b,zh=true){
+  if(!b||!Object.keys(b).length)return;
+  const box=document.createElement('details');parent.append(box);point(box,zh?'B 的实际输入预算':'Recorded B input budget','summary');
+  const keys={evidence_budget_chars_before:['材料裁剪前字符','Evidence chars before trimming'],evidence_budget_limit:['材料字符限额','Evidence character limit'],evidence_budget_chars:['材料裁剪后字符','Evidence chars after trimming'],items_trimmed_for_size:['材料裁去条数','Items removed from evidence'],items_trimmed_to_fit_prompt:['整请求另裁条数','Items removed from full request'],prompt_chars:['基础请求字符','Base request chars'],input_limit_chars:['整请求字符限额','Full request limit'],trimmed_for_size_unique_items:['跨轮裁剪去重条目','Unique items trimmed across passes'],over_global_cap_unique_items:['因全题条数上限移出','Unique items over global cap'],below_r_floor_unique_items:['因相关性门槛移出','Unique items below relevance floor']};
+  for(const [k,v] of Object.entries(keys))if(Number.isInteger(b[k]))point(box,v[zh?0:1]+' · '+b[k]);
+ }
+ return {group,item,totals,run,budget};
+})();
+
 window.ClinicalResults = (() => {
   const gateway = "https://review.882498.xyz";
   let transfer = null;
@@ -31,6 +75,11 @@ window.ClinicalResults = (() => {
     root.hidden = !data?.intervention_scope && !data?.profile && data?.status !== "failed" && !validation && !extraction;
     if (root.hidden) return;
     root.append(el("h2",tr("本次检索与出处","Evidence and sources for this run")));
+    RetrievalReceipt.budget(root,data?.input_budget,zh);
+    RetrievalReceipt.run(root,RetrievalReceipt.totals(data?.groups),zh);
+    const effectiveRecall=data?.profile?.recall_policy;
+    if(effectiveRecall?.effective==='native')root.append(el('p',tr('使用该算法原生召回通道','Using the native recall channels for this method')));
+
     const readable=v=>v==null?'—':Array.isArray(v)?v.map(readable).join(' / '):typeof v==='object'?Object.entries(v).map(([k,x])=>k+' '+readable(x)).join(' · '):String(v);
     const scope=data?.intervention_scope;
 // Read only the rule saved with this group. An older run cannot inherit today's policy.
@@ -200,6 +249,7 @@ function backgroundView(parent,groups,opts,zh=true){
       const detail = details((verificationRank?tr("仅核引 · 核引名次 ","Citation check only · citation rank ")+(trace.rank??"—")+" · ":trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
         (trace ? " · "+(verificationRank?tr("核引 S","Citation S"):trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
       const origin=el("p",(found?.item?.item_id || id) + (row?.article_id ? " · "+row.article_id : ""));
+      if(trace?.stage!=="citation_only" && !verificationRank)RetrievalReceipt.item(detail,row,zh);
       const pmid=String(found?.paper?.pmid || row?.pmid || "");
       if (/^[0-9]+$/.test(pmid)) {
         const paperLink=el("a","PMID "+pmid);paperLink.href="https://pubmed.ncbi.nlm.nih.gov/"+pmid+"/";
@@ -245,9 +295,10 @@ function backgroundView(parent,groups,opts,zh=true){
     for (const g of data.groups || []) {
       const pi = (data.picos || []).find(p=>p.id===g.id);
       const group=details(g.id+" · "+(pi?.question || tr("组内证据","Evidence in group")));showIntervention(group,g);showMatches(group,g);
+      RetrievalReceipt.group(group,g,zh);
       const gate = g.jev || {};
       const ds=g.disease_scope;
-      if(ds){
+      if(ds && !g.fusion_entry){
         const status=ds.applied?tr('先限定病种，再分路召回','Disease scope before retrieval')+' · '+ds.allowed+' / '+ds.eligible+' · '+(ds.requested||[]).join(', '):ds.enabled?tr('本组未识别病种，仍用全库','No disease identified in this group, used full library'):tr('先全库召回，再筛病种','Global retrieval before disease filtering');
         group.append(el('p',status));
         if(ds.applied){const d=details(tr('查看两路原全库名次','Original full-library channel ranks'));
@@ -261,7 +312,7 @@ function backgroundView(parent,groups,opts,zh=true){
             })};search.oninput();
             d.append(list)}group.append(d)}
       }
-      group.append(el("p","Jev · "+tr("筛前","Before")+" "+number(gate.before)+" · "+tr("保留","Kept")+" "+number(gate.after)+
+      if(!g.fusion_entry)group.append(el("p","Jev · "+tr("筛前","Before")+" "+number(gate.before)+" · "+tr("保留","Kept")+" "+number(gate.after)+
         " · "+tr("剔除","Removed")+" "+number(gate.removed)+" · "+tr("未判定","Unknown")+" "+number(gate.unknown)+
         (gate.degraded ? " · "+tr("筛选服务降级","Filter degraded") : "")));
       group.append(el("p","S = wR·R + wQ·Q + wA·A + wT·T − P · "+JSON.stringify(g.score_weights || {})+
@@ -307,7 +358,10 @@ function backgroundView(parent,groups,opts,zh=true){
       }
       const all=details(tr("全部候选的组内名次和分数","All candidate ranks and scores")+" ("+(g.items||[]).length+")");
       all.addEventListener("toggle",()=>{if (!all.open || all.dataset.loaded) return; all.dataset.loaded="1";
-        for(const row of g.items||[]) all.append(explain(row.id,g,row));
+        const rows=g.items||[];
+        const more=el('button',tr('显示随后 40 条','Show next 40'));let start=0;
+        const append=()=>{more.remove();const end=Math.min(start+40,rows.length);for(;start<end;start++)all.append(explain(rows[start].id,g,rows[start]));if(start<rows.length)all.append(more)};
+        more.onclick=append;append();
       }); group.append(all); root.append(group);
       for(const [title,rows] of [[tr("排序前剔除或未评分","Excluded or unscored"),g.excluded],
                                 [tr("A 引文核查与补引","A citation checks and supplements"),g.supplemental],
