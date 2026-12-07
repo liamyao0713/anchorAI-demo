@@ -71,6 +71,24 @@ const CitationTrail=(()=>{
   if(!arr(r.citation_lineage.events).some(e=>num(e?.a_n)))return t('未记录原答编号到终稿的对应。下列新增来源不能用于判断原引用保留率。','No mapping from original numbers was recorded. Added sources cannot measure citation retention.');
   return t('以下仅是记录中的编号对应。改文可能改变原意或引文位置，请对读原答和净版。','These are recorded number mappings only. Edits may change meaning or citation position. Compare A and B.')
  }
+ function policyFields(r, zh) {
+   const record = r?.correction_policies;
+   if (!record || record.version !== 'english-answer-policies/1') return [];
+   const t=(a,b)=>zh?a:b;
+   const flags=record.enabled || {};
+   const names=[
+     ['keep_original_citations',t('原引用随对应主张保留','Original citations linked to their claims')],
+     ['essential_edits',t('补充重要遗漏','Essential omissions')],
+     ['quantity_guard',t('核对人数、事件与时限','Counts, events and time limits')],
+     ['quote_relocation',t('同篇表格原句定位','Verbatim table-row location within a paper')]];
+   const fields=names.map(([key,name])=>[name, flags[key]===true?t('开启','On'):flags[key]===false?t('关闭','Off'):t('未记录','Not recorded')]);
+   if (typeof record.eligible === 'boolean') fields.push([t('本次适用性','Applicability'),record.eligible?t('英文回答，已取得结构化材料','English answer with structured evidence'):t('本次语言或取材条件不适用','Language or evidence requirements were not met')]);
+   if (Number.isSafeInteger(record.b_call_count)) fields.push([t('实际 B 调用次数','Recorded B calls'),String(record.b_call_count)]);
+   if (typeof record.completed === 'boolean') fields.push([t('交付结果','Outcome'),record.completed?t('已交付校正稿','Revised answer delivered'):t('退回原答','Original answer returned')]);
+   return fields;
+ }
+
+
  function relocated(r) {
    if (r?.completed !== true) return [];
    return arr(r.source_quotes).filter(q => q && typeof q.relocation === 'object' && q.relocation);
@@ -126,11 +144,13 @@ const CitationTrail=(()=>{
  function relocationHtml(r, zh=true) {
    const rows = relocationRows(r, zh);
    const title = zh ? '同篇论文中的效应归属与引句位置' : 'Effect attribution and quotation location within the paper';
-   return evidenceSection(title,rows)+evidenceSection(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh));
+   const policies=policyFields(r,zh);
+   return evidenceSection(title,rows)+(policies.length?evidenceSection(zh?'本次英文校正规则':'English correction rules for this run',[policies]):'')+evidenceSection(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh));
  }
  function relocationMarkdown(r, zh=true) {
    const section=(title,rows)=>rows.length?'### '+title+'\n\n'+rows.map(fields=>block(fields.map(([k,v])=>k+' — '+v).join('\n'))).join('\n'):'';
-   return [section(zh?'同篇论文中的效应归属与引句位置':'Effect attribution and quotation location within the paper',relocationRows(r,zh)),
+   const policies=policyFields(r,zh);
+   return [section(zh?'本次英文校正规则':'English correction rules for this run',policies.length?[policies]:[]),section(zh?'同篇论文中的效应归属与引句位置':'Effect attribution and quotation location within the paper',relocationRows(r,zh)),
            section(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh))].filter(Boolean).join('\n\n');
  }
 
@@ -143,7 +163,18 @@ const CitationTrail=(()=>{
  }
  const block=s=>String(s??'').replace(/\r\n?/g,'\n').split('\n').map(v=>'    '+v).join('\n')+'\n';
  function markdown(r,zh){
-  if(!r?.citation_lineage)return '';
+  if(!r?.citation_lineage){
+   if(!policyFields(r,zh).length && !relocated(r).length)return '';
+   const t=(a,b)=>zh?a:b;
+   const saved=['## '+t('原回答 A','Original answer A'),block(r.a_text)];
+   if(r.completed===true){
+    saved.push('## '+t('净版 B','Final answer B'),block(r.b_clean),'## '+t('修订稿','Tracked version'),block(r.b_track));
+    if(arr(r.references).length)saved.push('## '+t('终稿书目','Final references'),...r.references.map(x=>block('['+x.n+'] '+txt(x.vancouver))));
+    if(arr(r.source_quotes).length)saved.push('## '+t('当次引句','Recorded quotations'),...r.source_quotes.map(q=>block([q.pmid?'PMID '+q.pmid:'',q.quote].filter(Boolean).join('\n'))));
+    if(arr(r.cards).length)saved.push('## '+t('核对卡','Review cards'),...r.cards.map(c=>block([c.said,c.verified,c.why].filter(Boolean).join('\n'))));
+   }else if(r.completed===false)saved.push(t('本次退回原答。','The original answer was returned.'),block(r.fallback_reason_en||r.fallback_reason||r.fallback_code));
+   return saved.join('\n\n')+'\n';
+  }
   const t=(a,b)=>zh?a:b;
   const out=['## '+t('原回答 A','Original answer A'),block(r.a_text)];
   if(applied(r)){
@@ -163,7 +194,7 @@ const CitationTrail=(()=>{
   }
   return out.join('\n\n')+'\n'
  }
- return {html,markdown,applied,failed,source,relocationHtml,relocationMarkdown,relocated}
+ return {html,markdown,applied,failed,source,relocationHtml,relocationMarkdown,relocated,policyFields}
 })();
   const Api = window.AnchorWorkspaceApi;
   const Adapter = window.AnchorWorkspaceAdapter;
@@ -2678,7 +2709,7 @@ const CitationTrail=(()=>{
       renderReviewProse(refs.reviewTrackView, Review.parseTrack(review.bTrack, review.references,mapped), idPrefix);
       renderReviewProse(refs.reviewCleanView, Review.parseClean(review.bClean, review.references,mapped), idPrefix);
       renderReviewReferences(review.references, idPrefix);
-      if(original?.citation_lineage || CitationTrail.relocated(original).length){
+      if(original?.citation_lineage || CitationTrail.relocated(original).length || CitationTrail.policyFields(original,true).length){
         const box=document.createElement("div");box.id="citationTrailView";
         box.innerHTML=CitationTrail.html(original,currentUiLanguage==="zh")+CitationTrail.relocationHtml(original,currentUiLanguage==="zh");
         const uncertain=(original.citation_lineage?.events||[]).filter(e=>e?.action==="review"||e?.action==="retain");
@@ -2850,7 +2881,7 @@ const CitationTrail=(()=>{
       }
       const audit=Exporter.buildAuditJson(vm);
       const ar=state.response?.anchor_review;
-      const text=JSON.stringify(ar?.citation_lineage || CitationTrail.relocated(ar).length?{...audit,anchor_review:ar}:audit,null,2);
+      const text=JSON.stringify(ar?.citation_lineage || CitationTrail.relocated(ar).length || CitationTrail.policyFields(ar,true).length?{...audit,anchor_review:ar}:audit,null,2);
       const filename = Exporter.makeReportFilename(vm, "json");
       Exporter.downloadText(filename, text, "application/json;charset=utf-8");
       showToast(t("auditJsonExported"));
