@@ -3,6 +3,168 @@
 
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
+// Render the published record only. No numbering or verification decisions happen here.
+const CitationTrail=(()=>{
+ const arr=x=>Array.isArray(x)?x:[],num=x=>Number.isSafeInteger(x)&&x>0;
+ const txt=x=>typeof x==='string'?x:'';
+ const applied=r=>r?.completed===true&&['citation-lineage/1','citation-lineage/2'].includes(r.citation_lineage?.version)&&r.citation_lineage.status==='applied';
+ const failed=r=>r?.completed===false||r?.citation_lineage?.status==='fallback';
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function source(r,n,zh=true){
+  const old=arr(r?.citation_lineage?.events).filter(e=>e?.b_n===n&&num(e.a_n)&&['review','retain'].includes(e.action));
+  if(old.some(e=>e.original_entry===''))return zh?'原答有编号，未对应到书目。此处仅作占位，不能确认出处。':'A had a number but no matching entry was recorded. Placeholder only. Source unknown.';
+  if(old.some(e=>e.identity_status==='ambiguous'))return zh?'原编号归属待核，请对照原答。':'Original source uncertain. Compare with A.';
+  return zh?'沿用原引，修改后是否仍对应本句须另核。':'Carried forward from A. Check that it still applies to the revised sentence.'
+ }
+ function rows(r,zh=true){
+  const t=(a,b)=>zh?a:b,actions={
+   retain:t('沿用','Retained'),review:t('待复核','Review needed'),add:t('新增来源','Added source'),
+   remove:t('移除此处引用','Removed here'),replace:t('更换来源','Replaced source')};
+  const labels={
+   selected_source:t('本次选入的来源','Source selected for this answer'),
+   claim_deleted:t('对应主张已删除','The claim was removed'),
+   confirmed_identity_error_or_retraction:t('记录确认原出处有误或论文已撤稿','Recorded source error or retraction'),
+   original_association_only:t('系统沿用原编号','Original marker carried forward by the system'),
+   identity_verified:t('文献身份已核对，主张仍须另核','Source identity checked. Claim support is separate.'),
+   ambiguous:t('身份不唯一，请对照原答','Ambiguous identity. Check the original answer.'),
+   original_only:t('仅有原答书目，未核准文献身份','Original bibliography only. Identity unconfirmed.'),
+   wrong_source:t('原出处有误','Wrong source'),better_same_claim:t('同一主张有更合适的出处','More suitable source for the same claim')};
+  const key=(map,x)=>Object.hasOwn(map,x)?map[x]:txt(x),none=t('未记录','Not recorded');
+  if(!applied(r))return [];
+  return arr(r.citation_lineage.events).filter(e=>e&&typeof e==='object').map(e=>{
+   const a=num(e.a_n)?'A ['+e.a_n+']':'',b=num(e.b_n)?'B ['+e.b_n+']':'';
+   const title=[key(actions,e.action)||t('待复核','Review needed'),[a,b].filter(Boolean).join(' → ')].filter(Boolean).join(' · ');
+   const list=[],put=(k,v)=>{if(v)list.push([k,v])};
+   put(t('涉及文字（略去引文标号）','Passage without citation numbers'),txt(e.claim).replace(/\[\s*\d+(?:\s*[,，–—-]\s*\d+)*\s*\]/g,'').trim());
+   if(b&&r.citation_lineage.version==='citation-lineage/2'){
+    const s=Array.from(txt(r.b_clean)),lo=e.context_start,m=e.marker_start,hi=e.marker_end,mark=s.slice(m,hi).join('');
+    const ok=r.citation_lineage.offset_unit==='unicode_codepoint_half_open_b_clean'&&[lo,m,hi].every(Number.isSafeInteger)&&
+      0<=lo&&lo<=m&&m<hi&&hi<=s.length&&s.slice(lo,hi).join('')===e.final_context&&
+      /^\[\s*\d+(?:\s*[,，]\s*\d+)*\s*\]$/.test(mark)&&(mark.match(/\d+/g)||[]).map(Number).includes(e.b_n);
+    put(t('净版原文（截至此编号）','Final passage through this marker'),ok?e.final_context:t('未能核对这处净版位置，请查看净版全文。','Could not verify this location. Consult the full text.'));
+   }
+   put(t('依据','Reason'),[key(labels,e.basis),key(labels,e.reason)].filter(Boolean).join(' · ')||none);
+   if(a)put(a,txt(e.original_entry)||none);
+   if(a)put(t('原来源','Original source'),e.original_entry===''?t('未对应到原书目','No matching original bibliography entry'):key(labels,e.identity_status)||none);
+   const matches=b?arr(r.references).filter(q=>q?.n===e.b_n):[],ref=matches.length===1?matches[0]:null;
+   const identity=txt(e.identity),pmid=String(ref?.pmid||'');
+   const conflict=identity.startsWith('pmid:')&&pmid&&identity!=='pmid:'+pmid;
+   if(b)put(b,!ref||conflict?t('未找到唯一且一致的终稿书目，请核对记录。','No unique matching final reference. Check the record.'):txt(ref.vancouver)||none);
+   if(ref?.source==='a_original')put(t('状态','Status'),source(r,e.b_n,zh));
+   if(e.action==='remove'&&!b)put(t('范围','Scope'),t('仅指本处。同篇论文在其他位置仍可能保留。','This occurrence only. The paper may still be cited elsewhere.'));
+   for(const id of new Set(arr(e.anchor_ids).filter(v=>txt(v)))){
+    const links=arr(r.citation_lineage.paper_quotes).filter(x=>x?.b_n===e.b_n&&x.anchor_id===id&&txt(x.item_id));
+    const qs=ref&&!conflict?arr(r.source_quotes).filter(q=>q?.anchor_id===id&&links.some(x=>x.item_id===q.item_id)&&(!pmid||!q.pmid||String(q.pmid)===pmid)&&txt(q.quote)):[];
+    if(qs.length!==1){put(t('定位','Location'),t('未对应到唯一的同篇引句，请查当次记录。','No unique quote for this source. Inspect the run record.'));continue}
+    const q=qs[0];put(t('本处记录关联的引句','Quote linked in this record'),q.quote);
+    const pages=[...new Set(arr(q.locations).map(l=>l?.page).filter(v=>/^[1-9]\d*$/.test(String(v))))];
+    if(pages.length)put(t('页码','Page'),pages.join(', '));
+   }
+   return {title,list}
+  })
+ }
+ function describe(r,zh){
+  const t=(a,b)=>zh?a:b;
+  if(failed(r))return t('本次退回原答，没有生效的 B 编号。','The original answer was returned. No B numbering took effect.');
+  if(applied(r)&&r.citation_lineage.keep_original===false)return t('本次未启用原引用映射。沿用原文不表示已核实。','Original citation mapping was off. Unchanged text is not necessarily verified.');
+  if(!applied(r))return t('无法核对本次编号映射，请以当次原稿为准。','This numbering map is unavailable. Consult the saved answer.');
+  if(!arr(r.citation_lineage.events).some(e=>num(e?.a_n)))return t('未记录原答编号到终稿的对应。下列新增来源不能用于判断原引用保留率。','No mapping from original numbers was recorded. Added sources cannot measure citation retention.');
+  return t('以下仅是记录中的编号对应。改文可能改变原意或引文位置，请对读原答和净版。','These are recorded number mappings only. Edits may change meaning or citation position. Compare A and B.')
+ }
+ function relocated(r) {
+   if (r?.completed !== true) return [];
+   return arr(r.source_quotes).filter(q => q && typeof q.relocation === 'object' && q.relocation);
+ }
+ function recordedEdits(r, zh) {
+   if (!applied(r)) return [];
+   const t = (a,b) => zh ? a : b;
+   const rules = {
+     denominators:t('组别与分母','Groups and denominators'), participant_proportion:t('患者比例与事件数','Participant proportion and event count'),
+     pooled_horizon:t('汇总分析的观察时间','Follow-up in the pooled analysis'), measurement_scope:t('实际测量的结局','Recorded measurement'),
+     table_abstract:t('表格与摘要的差异','Table and abstract discrepancy'), requested_long_term_scope:t('问题要求的长期观察','Requested long-term follow-up')};
+   return arr(r.citation_lineage.precision_edits).filter(e => e?.version === 'english-evidence-precision/1').map(e => {
+     const fields = [[t('调整内容','Change'), Object.hasOwn(rules,e.rule) ? rules[e.rule] : t('证据核对','Evidence check')]];
+     for (const [key,label] of [['before',t('程序修订前','Before the rule ran')],['after',t('程序修订后','After the rule ran')],['pmid','PMID']]) {
+       if (txt(e[key])) fields.push([label,e[key]]);
+     }
+     for (const q of arr(e.quote_rows)) {
+       if (q && txt(q.quote)) fields.push([t('本次修订使用的原句','Quotation used for this edit'),q.quote]);
+     }
+     return fields;
+   });
+ }
+ function evidenceSection(title, rows) {
+   if (!rows.length) return '';
+   return '<details style="margin:12px 0;overflow-wrap:anywhere;white-space:normal"><summary>'+title+' · '+rows.length+'</summary>'+rows.map(fields =>
+     '<dl>'+fields.map(([k,v])=>'<dt><b>'+esc(k)+'</b></dt><dd style="margin:0 0 8px;white-space:pre-wrap">'+esc(v)+'</dd>').join('')+'</dl>').join('')+'</details>';
+ }
+ function relocationRows(r, zh) {
+   const t = (a, b) => zh ? a : b;
+   return relocated(r).map(q => {
+     const x = q.relocation;
+     const fields = [];
+     const add = (label, value) => { if (value) fields.push([label, value]); };
+     add('PMID', q.pmid && String(q.pmid));
+     add(t('逐字原句','Verbatim quotation'), txt(q.quote));
+     const pages = [...new Set(arr(q.locations).map(v => v?.page).filter(v => /^[1-9]\d*$/.test(String(v))))];
+     add(t('页码','Page'), pages.join(', '));
+     const same = x.version === 'same-paper-window/1' && txt(q.item_id) && q.item_id === x.window_item_id &&
+       txt(q.anchor_id) && q.anchor_id === x.window_anchor_id && txt(x.effect_item_id) && x.effect_item_id === x.requested_item_id;
+     if (!same) {
+       add(t('归属','Attribution'), t('条目与原句位置未能按此记录核对，请查看当次材料。','The recorded item and quotation location could not be reconciled. Consult the saved evidence.'));
+       return fields;
+     }
+     add(t('效应归属条目','Item reporting the effect'), x.effect_item_id);
+     add(t('提供逐字原句的条目','Item containing the quoted row'), x.window_item_id);
+     add(t('对应组','Question group'), arr(x.picos).filter(v => txt(v)).join(', '));
+     add(t('结局','Outcome'), txt(x.outcome));
+     add(t('时间点','Time point'), txt(x.timepoint));
+     add(t('分析','Analysis'), txt(x.analysis));
+     return fields;
+   });
+ }
+ function relocationHtml(r, zh=true) {
+   const rows = relocationRows(r, zh);
+   const title = zh ? '同篇论文中的效应归属与引句位置' : 'Effect attribution and quotation location within the paper';
+   return evidenceSection(title,rows)+evidenceSection(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh));
+ }
+ function relocationMarkdown(r, zh=true) {
+   const section=(title,rows)=>rows.length?'### '+title+'\n\n'+rows.map(fields=>block(fields.map(([k,v])=>k+' — '+v).join('\n'))).join('\n'):'';
+   return [section(zh?'同篇论文中的效应归属与引句位置':'Effect attribution and quotation location within the paper',relocationRows(r,zh)),
+           section(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh))].filter(Boolean).join('\n\n');
+ }
+
+
+ function html(r,zh=true){
+  if(!r?.citation_lineage)return '';
+  const list=rows(r,zh);
+  const title=zh?'原答引用与终稿编号':'Original citations and final numbering';
+  return '<details class="citationTrail" style="margin:12px 0;padding:10px;border:1px solid #c5d6d6;border-radius:8px;overflow-wrap:anywhere;white-space:normal;text-align:left"><summary style="cursor:pointer;font-weight:600">'+title+(list.length?' · '+list.length:'')+'</summary><p>'+describe(r,zh)+'</p>'+list.map(({title,list})=>'<details style="padding:8px 0;border-top:1px solid #dbe5e5"><summary style="cursor:pointer">'+esc(title)+'</summary>'+list.map(([k,v])=>'<div style="margin:7px 0;white-space:pre-wrap"><strong>'+esc(k)+'</strong><br>'+esc(v)+'</div>').join('')+'</details>').join('')+'</details>'
+ }
+ const block=s=>String(s??'').replace(/\r\n?/g,'\n').split('\n').map(v=>'    '+v).join('\n')+'\n';
+ function markdown(r,zh){
+  if(!r?.citation_lineage)return '';
+  const t=(a,b)=>zh?a:b;
+  const out=['## '+t('原回答 A','Original answer A'),block(r.a_text)];
+  if(applied(r)){
+   out.push('## '+t('净版 B','Final answer B'),block(r.b_clean),'## '+t('修订稿','Tracked version'),block(r.b_track),'## '+t('终稿书目','Final references'));
+   for(const q of arr(r.references))out.push(block('B ['+q.n+'] '+q.vancouver+(q.source==='a_original'?' · '+source(r,q.n,zh):'')));
+  }
+  out.push('## '+t('引用去向','Citation history'),describe(r,zh));
+  if(failed(r))out.push(block(r.fallback_reason||r.fallback_reason_en||r.fallback_code||''));
+  for(const row of rows(r,zh))out.push(block(row.title+'\n'+row.list.map(([k,v])=>k+' — '+v).join('\n')));
+  if(applied(r)&&arr(r.source_quotes).length){
+   out.push('## '+t('当次引句，未逐处绑定者仅供核对','Recorded quotations. Only explicit links identify a particular change.'));
+   for(const q of r.source_quotes)out.push(block([q.pmid?'PMID '+q.pmid:'',q.quote].filter(Boolean).join('\n')));
+  }
+  if(applied(r)&&arr(r.cards).length){
+   out.push('## '+t('核对卡（A 为原编号，方括号为 B 编号）','Review cards (A denotes original numbers, brackets denote B numbers)'));
+   for(const q of r.cards)out.push(block([q.said,q.verified,q.why].filter(Boolean).join('\n')));
+  }
+  return out.join('\n\n')+'\n'
+ }
+ return {html,markdown,applied,failed,source,relocationHtml,relocationMarkdown,relocated}
+})();
   const Api = window.AnchorWorkspaceApi;
   const Adapter = window.AnchorWorkspaceAdapter;
   const State = window.AnchorWorkspaceState;
@@ -2213,10 +2375,21 @@
           parent.appendChild(create("br"));
           return;
         }
+        if(segment.kind==="multi"){
+          const sup=create("sup",{className:"refmark"});
+          for(const tok of segment.label.split(/(\d+)/)){
+            if(segment.valid.has(Number(tok))){
+              const a=create("a",{text:tok});a.href="#"+idPrefix+"-"+tok;
+              a.onclick=()=>{refs.reviewReferences.open=true};sup.appendChild(a)
+            }else sup.appendChild(document.createTextNode(tok))
+          }
+          parent.appendChild(sup);return
+        }
         if (segment.kind === "ref") {
           const sup = create("sup", { className: "refmark" });
           const link = create("a", { text: `[${segment.n}]` });
-          link.setAttribute("href", `#${idPrefix}-${segment.n}`);
+          link.addEventListener("click",()=>{refs.reviewReferences.open=true});
+          link.setAttribute("href","#"+idPrefix+"-"+segment.n);
           sup.appendChild(link);
           parent.appendChild(sup);
           return;
@@ -2278,7 +2451,10 @@
           row.appendChild(create("span", { className: "c-ico", text: icon }));
           const cell = create("div");
           cell.appendChild(create("b", { text: label }));
-          appendText(cell, body);
+          const current=state.response?.anchor_review;
+          if(CitationTrail.applied(current)&&current.citation_lineage.keep_original!==false&&label!==t("reviewCardSaid"))
+            appendReviewSegments(cell,Review.parseClean(body,current.references),"awv7-ref-"+safeClass(state.response.query_id));
+          else appendText(cell,body);
           row.appendChild(cell);
           element.appendChild(row);
         });
@@ -2332,7 +2508,7 @@
         text: `📚 ${t("reviewReferences", { count: references.length })}`,
       }));
       const list = create("ol", { className: "reflist" });
-      const sourceLabels = { kb: t("reviewSourceKb"), llm_verified: t("reviewSourceVerified") };
+      const sourceLabels = { a_original:currentUiLanguage==="zh"?"沿用原答引用，主张须另核":"Retained from A. Check claim support separately.", kb: t("reviewSourceKb"), llm_verified: t("reviewSourceVerified") };
       references.forEach((ref) => {
         const item = create("li");
         // 正文里的引用上标就是链到这个 id 的；:target 让被点到的那一条高亮。
@@ -2344,7 +2520,7 @@
           appendText(item, " · ");
           item.appendChild(safeLink(href, `PMID ${ref.pmid}`));
         }
-        const label = sourceLabels[ref.source] || ref.source;
+        const label = ref.source==="a_original" ? CitationTrail.source(state.response?.anchor_review,ref.n,currentUiLanguage==="zh") : sourceLabels[ref.source] || ref.source;
         if (label) {
           appendText(item, " · ");
           item.appendChild(create("span", { className: "ref-tier", text: label }));
@@ -2464,6 +2640,10 @@
     }
 
     function renderAnchorReview() {
+      document.getElementById("citationTrailView")?.remove();
+      const original=state.response?.anchor_review;
+      const mapped=CitationTrail.applied(original)&&original.citation_lineage.keep_original!==false;
+
       const review = currentReview();
       if (!review && reviewPreviewOn()) {
         setReviewActive(true);
@@ -2495,9 +2675,20 @@
         appendText(refs.reviewIncomplete, ` · ${reason}`);
       }
 
-      renderReviewProse(refs.reviewTrackView, Review.parseTrack(review.bTrack, review.references), idPrefix);
-      renderReviewProse(refs.reviewCleanView, Review.parseClean(review.bClean, review.references), idPrefix);
+      renderReviewProse(refs.reviewTrackView, Review.parseTrack(review.bTrack, review.references,mapped), idPrefix);
+      renderReviewProse(refs.reviewCleanView, Review.parseClean(review.bClean, review.references,mapped), idPrefix);
       renderReviewReferences(review.references, idPrefix);
+      if(original?.citation_lineage || CitationTrail.relocated(original).length){
+        const box=document.createElement("div");box.id="citationTrailView";
+        box.innerHTML=CitationTrail.html(original,currentUiLanguage==="zh")+CitationTrail.relocationHtml(original,currentUiLanguage==="zh");
+        const uncertain=(original.citation_lineage?.events||[]).filter(e=>e?.action==="review"||e?.action==="retain");
+        if(mapped&&uncertain.length){
+          const note=document.createElement("p");
+          note.textContent=currentUiLanguage==="zh"?"部分编号沿用原答。改文后引文可能错位，请核对原句与书目。":"Some citations were carried forward. Check their position and sources after editing.";
+          box.prepend(note)
+        }
+        refs.reviewReferences.after(box)
+      }
       renderReviewCards(review.cards, review.completed);
       renderReviewCitationChecks(review.citationChecks);
 
@@ -2641,7 +2832,11 @@
         showToast(t("runBeforeExport"));
         return;
       }
-      const text = Exporter.buildMarkdownReport(vm);
+      const report=Exporter.buildMarkdownReport(vm);
+      const mappedReport=CitationTrail.markdown(state.response?.anchor_review,currentUiLanguage==="zh");
+      const locationReport=CitationTrail.relocationMarkdown(state.response?.anchor_review,currentUiLanguage==="zh");
+      const text=(mappedReport ? report.split("\n## Raw Answer\n")[0]+"\n"+mappedReport+
+        "\n## Run Metadata\n"+report.split("\n## Run Metadata\n").at(-1) : report)+(locationReport?"\n\n"+locationReport:"");
       const filename = Exporter.makeReportFilename(vm, "md");
       Exporter.downloadText(filename, text, "text/markdown;charset=utf-8");
       showToast(t("markdownExported"));
@@ -2653,7 +2848,9 @@
         showToast(t("runBeforeExport"));
         return;
       }
-      const text = JSON.stringify(Exporter.buildAuditJson(vm), null, 2);
+      const audit=Exporter.buildAuditJson(vm);
+      const ar=state.response?.anchor_review;
+      const text=JSON.stringify(ar?.citation_lineage || CitationTrail.relocated(ar).length?{...audit,anchor_review:ar}:audit,null,2);
       const filename = Exporter.makeReportFilename(vm, "json");
       Exporter.downloadText(filename, text, "application/json;charset=utf-8");
       showToast(t("auditJsonExported"));

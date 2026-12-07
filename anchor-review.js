@@ -192,18 +192,19 @@
   function parseLeaf(chunk, valid, out, atLineStart) {
     const source = String(chunk).replace(RESIDUE_RE, "");
     let cursor = 0;
-    REF_RE.lastIndex = 0;
-    let match = REF_RE.exec(source);
+    const re = valid.mapped ? /\[(\d+(?:\s*[,，]\s*\d+)*)\]/g : REF_RE;
+    re.lastIndex = 0;
+    let match = re.exec(source);
     while (match) {
       const n = Number(match[1]);
-      if (valid.has(n)) {
+      if (valid.has(n) || (valid.mapped && !Number.isFinite(n))) {
         if (match.index > cursor) {
           pushMarkdown(out, source.slice(cursor, match.index), "text", startsLine(source, cursor, atLineStart));
         }
-        out.push({ kind: "ref", n });
+        out.push(Number.isFinite(n)?{ kind: "ref", n }:{kind:"multi",label:match[0],valid});
         cursor = match.index + match[0].length;
       }
-      match = REF_RE.exec(source);
+      match = re.exec(source);
     }
     if (cursor < source.length) {
       pushMarkdown(out, source.slice(cursor), "text", startsLine(source, cursor, atLineStart));
@@ -230,8 +231,9 @@
   }
 
   // Ⓑ 修订视图：〚DEL〛→ del.diff-del，〚NEW〛→ ins.diff-add，其余交给 parseAnnotations。
-  function parseTrack(value, references) {
+  function parseTrack(value, references, mapped=false) {
     const valid = refNumbers(references);
+    valid.mapped=mapped;
     const source = text(value);
     const out = [];
     let cursor = 0;
@@ -245,7 +247,7 @@
       // 认出来；在行中间的 〚NEW〛 则不行。
       out.push({
         kind: BLOCK_KINDS[match[1]],
-        children: parseAnnotations(match[2], valid, [], startsLine(source, match.index, true)),
+        children: parseAnnotations(match[2], mapped && match[1]==="DEL" ? new Set() : valid, [], startsLine(source, match.index, true)),
       });
       cursor = match.index + match[0].length;
       match = BLOCK_RE.exec(source);
@@ -268,8 +270,9 @@
     return s.replace(/ +\n/g, "\n");
   }
 
-  function parseClean(value, references) {
-    return parseLeaf(stripToClean(value), refNumbers(references), [], true);
+  function parseClean(value, references, mapped=false) {
+    const valid=refNumbers(references);valid.mapped=mapped;
+    return parseLeaf(stripToClean(value), valid, [], true);
   }
 
   // Ⓐ 栏：逐字原文，a_marks 里的子串套 <mark>。照历史 hilite()，每个 mark 只标第一处；
