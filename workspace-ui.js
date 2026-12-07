@@ -1196,6 +1196,17 @@ const CitationTrail=(()=>{
       window.scrollTo({ top: Math.max(0, top), behavior });
     }
 
+    function syncFusionInput() {
+      const profile = document.getElementById("aw-retrieval");
+      const policy = document.getElementById("aw-recall_policy");
+      const input = document.getElementById("aw-fusion-tau");
+      input.disabled = profile.value !== "rrf" || policy.value === "native";
+      policy.disabled = profile.value !== "rrf";
+    }
+    document.getElementById("aw-retrieval").addEventListener("change", syncFusionInput);
+    document.getElementById("aw-recall_policy").addEventListener("change", syncFusionInput);
+    syncFusionInput();
+
     async function submitCurrentQuestion(retry = null) {
       const question = refs.questionInput.value.trim();
       if (state.status === "running") return;
@@ -1212,6 +1223,7 @@ const CitationTrail=(()=>{
         return;
       }
 
+      if (!retry && !document.getElementById("aw-fusion-tau").reportValidity()) return;
       lastQuestion = question;
       clearInlineError();
       userCancelled = false;
@@ -1222,21 +1234,24 @@ const CitationTrail=(()=>{
       // 开推理的那一次后端预算就更长，所以本地的中断计时器也要跟着放长——否则
       // 后端还在跑、浏览器已经把请求掐了，用户看到「请求已取消」，而那笔钱照样花了。
       const anchorReasoning = retry ? retry.anchorReasoning : reasoningOn();
-      activeTimeout = window.setTimeout(() => {
-        if (activeController) activeController.abort();
-      }, Api.requestTimeoutMs(anchorReasoning));
+
       renderAll();
 
       const model = selectedModel();
       const rawAnswer = pasteModeOn() ? refs.pasteInput.value.trim() : "";
       lastRequest = retry || {
         selection_policy: document.getElementById("aw-selection_policy").value,
+        recall_policy: document.getElementById("aw-recall_policy").value,
+        fusion_tau: document.getElementById("aw-fusion-tau").disabled ? "" : document.getElementById("aw-fusion-tau").value,
         selectionRules: {jev_enabled:document.getElementById("aw-jev")?.value,disease_first:document.getElementById("aw-disease-first")?.value,disease_include_untagged:document.getElementById("aw-disease-unknown")?.value,intervention_required:document.getElementById("aw-required")?.value,pico_swap:document.getElementById("aw-swap")?.value},
         retrievalProfile: document.getElementById("aw-retrieval").value,
         picoMode: document.getElementById("aw-pico-mode").value,
         apiBase, question, model, rawAnswer, anchorReasoning,
       };
 
+      activeTimeout = window.setTimeout(() => {
+        if (activeController) activeController.abort();
+      }, Api.requestTimeoutMs(anchorReasoning, lastRequest));
       try {
         const payload = await Api.requestStreamedChat({
           ...lastRequest,

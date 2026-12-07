@@ -9,13 +9,13 @@
   <link rel="stylesheet" href="cases.css?v=20261201-scores2">
   <script src="demo-cases.js?v=20261201-scores2" defer></script>
   <script src="demo-replay.js?v=20261201-scores2" defer></script>
-  <script src="workspace-api.js?v=study-selection-1" defer></script>
+  <script src="workspace-api.js?v=rrf-entry-1" defer></script>
   <script src="workspace-adapter.js?v=20261201-scores2" defer></script>
   <script src="workspace-state.js?v=20261202-review-outcome" defer></script>
   <script src="workspace-export.js?v=20261201-scores2" defer></script>
   <script src="anchor-review.js?v=citation-lineage1" defer></script>
-  <script src="clinical-results.js?v=study-selection-1" defer></script>
-  <script src="workspace-ui.js?v=study-selection-1" defer></script>
+  <script src="clinical-results.js?v=rrf-entry-1" defer></script>
+  <script src="workspace-ui.js?v=rrf-entry-1" defer></script>
 </head>
 <body class="anchor-workspace-mode">
 <main id="anchor-workspace" class="aw-shell" data-run-state="idle" data-ui-language="en">
@@ -223,6 +223,8 @@
           <select id="aw-swap" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select>
         </details>
         <label for="aw-selection_policy">Material selection · 选材顺序</label><select id="aw-selection_policy" class="aw-select"><option value="">Inherit · 沿用配置（默认按组排序）</option><option value="native">Group ranking · 按组内排序</option><option value="family">Score within study types and prioritize by question type · 按文献类型评分、按问题类型优先取材</option></select>
+        <label for="aw-recall_policy">Retrieval scope · 召回范围</label><select id="aw-recall_policy" class="aw-select"><option value="">Inherit · 沿用配置（RRF 默认全库融合）</option><option value="full_rrf">Full-library fusion then reranking (RRF) · 全库双路融合达线后精排（RRF）</option><option value="native">Original candidate limits · 按所选算法原候选数（默认每路 120）</option></select>
+        <label for="aw-fusion-tau">Fusion threshold · 全库入围下限（含等号）</label><input id="aw-fusion-tau" type="number" min="0" max="0.03278688524590164" step="any" placeholder="0.0005" aria-describedby="aw-rrf-help"><small id="aw-rrf-help">RRF ranks all qualifying entries before evidence selection. Other algorithms use their own retrieval paths. RRF 默认将全库达线条目全部送入精排。原候选数方案和其他算法沿用各自通道。</small>
         <label for="aw-pico-mode" data-i18n="picoChoice">PICO extraction</label>
         <select id="aw-pico-mode" class="aw-select">
           <option value="direct" data-i18n="picoDirect">Direct</option>

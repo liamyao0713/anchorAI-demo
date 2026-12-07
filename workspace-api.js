@@ -178,7 +178,7 @@
 
   async function requestStreamedChat(options) {
     const replay = typeof window !== "undefined" ? window.AnchorDemoReplay : null;
-    const prepared = !options.retrievalProfile && !options.selection_policy && replay && replay.match(options.question, options);
+    const prepared = !options.retrievalProfile && !options.selection_policy && !options.recall_policy && replay && replay.match(options.question, options);
     if (prepared) return replay.play(prepared, options);
     const response = await fetch(buildApiUrl(options.apiBase, STREAM_CHAT_PATH), {
       method: "POST",
@@ -248,6 +248,11 @@
       const v=options.selectionRules?.[name]; if(v==='on'||v==='off')body[name]=v==='on';
     }
     if (options.selection_policy) body.selection_policy = options.selection_policy;
+    if (options.recall_policy) body.recall_policy = options.recall_policy;
+    if (options.retrievalProfile === "rrf" && options.recall_policy !== "native" &&
+        options.fusion_tau != null && options.fusion_tau !== "") {
+      body.fusion_tau = Number(options.fusion_tau);
+    }
     if (options.retrievalProfile) body.retrieval_profile = options.retrievalProfile;
     if (options.picoMode) body.pico_mode = options.picoMode;
     const pasted = typeof options.rawAnswer === "string" ? options.rawAnswer.trim() : "";
@@ -261,8 +266,10 @@
 
   // 这一次请求浏览器等多久。开推理时后端的预算本来就更长，见
   // REASONING_REQUEST_TIMEOUT_MS 上面那段。
-  function requestTimeoutMs(anchorReasoning) {
-    return anchorReasoning === true ? REASONING_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+  function requestTimeoutMs(anchorReasoning, options = {}) {
+    const normal = anchorReasoning === true ? REASONING_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+    const wide = options.retrievalProfile === "rrf" && options.recall_policy !== "native";
+    return wide ? normal + 330000 : normal;
   }
 
   //: 可选模型由**后端**给出，前端不写死：清单改了之后不重新部署前端也能生效，

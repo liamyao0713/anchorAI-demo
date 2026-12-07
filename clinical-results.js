@@ -1,8 +1,10 @@
 /* Per-run structured evidence, projected by the same API that produced the answer. */
 /* Read-only display of this run's archived retrieval decisions. */
-const RetrievalReceipt = (() => {
+var RetrievalReceipt = (() => {
  const modes={native:['原生选材','Native selection'],type_only:['按条目校正研究类型','Item-level design correction'],priority:['按题型优先','Question-type priority'],corrected_priority:['校正后按题型优先','Design correction and priority'],family:['类内评分后按题型优先','Within-family scoring and priority']};
  const reasons={postrank_disease:['精排后病种筛除','Disease mismatch after scoring'],postrank_jev_rejected:['精排后 Jev 未保留','Withheld by post-ranking Jev'],outside_postrank_review:['在本组精排后核验窗口之外','Outside the group review window'],outside_selection_window:['在选材窗口之外','Outside selection window'],preferred:['按优先次序选择','Priority selection'],supplement:['补足材料','Supplement'],generic:['按通用次序选择','Generic selection'],native:['原生次序','Native order']};
+ const families={rct:['随机试验','Randomized trial'],trial:['试验','Trial'],synthesis:['证据综合','Synthesis'],guideline:['指南','Guideline'],diagnostic:['诊断','Diagnostic'],cohort:['队列','Cohort'],observation:['观察研究','Observational'],other:['其他','Other']};
+ const phases={channels_fusion_and_loading:['全库双路检索、入口融合及加载','Full-index recall, fusion and loading'],native_scoring:['原生精排','Native scoring'],selection_order:['选材次序','Selection ordering'],postrank_review:['精排后组内核验','Post-ranking review'],citation_scoring:['原答补引评分','Citation scoring'],citation_review:['原答引用核验','Citation review'],recall_cache_read:['读取召回缓存','Recall cache read'],score_cache_read:['读取评分缓存','Scoring cache read']};
  function point(parent,text,tag='p'){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
  const label=(map,x,zh)=>map[x]?.[zh?0:1]??x??(zh?'未记录':'unrecorded');
  function group(parent,g,zh=true){
@@ -12,7 +14,11 @@ const RetrievalReceipt = (() => {
    const n=x=>x??'—', p=g.postrank_review, d=g.postrank_disease;
    line('全库入口：向量 '+n(f.dense_total)+' 条，词法 '+n(f.lexical_total)+' 条。双路倒数名次之和 ≥ '+n(f.tau)+'，本组 '+n(f.admitted)+' 条进入精排。','Full-index entry: '+n(f.dense_total)+' dense and '+n(f.lexical_total)+' lexical. Combined reciprocal rank ≥ '+n(f.tau)+' admitted '+n(f.admitted)+' items.');
    if(d?.before!=null)line('精排后病种核查 '+d.before+' → '+n(d.after)+' 条。','After scoring, disease check: '+d.before+' → '+n(d.after)+'.');
-   if(p)line('精排后 Jev '+(p.enabled?'开启':'关闭')+'，核验 '+n(p.reviewed)+' 条，未核验 '+n(p.not_reviewed)+' 条。','Post-ranking Jev '+(p.enabled?'on':'off')+': reviewed '+n(p.reviewed)+', not reviewed '+n(p.not_reviewed)+'.');
+   if(p)line('精排后 Jev '+(p.enabled==null?'状态未存':p.enabled?'开启':'关闭')+'，核验 '+n(p.reviewed)+' 条，未核验 '+n(p.not_reviewed)+' 条。','Post-ranking Jev '+(p.enabled==null?'state unrecorded':p.enabled?'on':'off')+': reviewed '+n(p.reviewed)+', not reviewed '+n(p.not_reviewed)+'.');
+   const times=Object.entries(phases).filter(([k])=>Number.isFinite(f.timings_ms?.[k])&&f.timings_ms[k]>=0);
+   if(times.length){const block=document.createElement('details');parent.append(block);point(block,zh?'查看本组实测耗时（毫秒）':'Recorded group timings (ms)','summary');
+    for(const [key,name] of times)point(block,name[zh?0:1]+' · '+f.timings_ms[key].toLocaleString(zh?'zh-CN':'en-US',{maximumFractionDigits:3})+' ms');
+    point(block,zh?'来源：本次检索引擎在本组各环节累计的实测时间。':'Source: elapsed time accumulated by the retrieval engine for each stage in this group.','small');}
   }
   if(s?.effective){
    const extra=s.requested!==s.effective? (' · '+(zh?'请求 ':'Requested ')+label(modes,s.requested,zh)+' · '+(s.reason??'')):'';
@@ -22,7 +28,7 @@ const RetrievalReceipt = (() => {
  function item(parent,r,zh=true){
   const f=r?.fusion_entry, s=r?.study_selection, n=x=>x??'—';
   if(f)point(parent,(zh?'全库入口 · 向量第 ':'Index entry · dense #')+n(f.dense_rank)+(zh?'，词法第 ':' · lexical #')+n(f.lexical_rank)+(zh?'，入口融合分 ':' · entry fusion ')+n(f.score)+(zh?'，入口第 ':' · entry #')+n(f.rank));
-  if(s)point(parent,(zh?'研究类别 ':'Study family ')+n(s.family)+(zh?' · 类内分 ':' · family score ')+n(s.class_score??s.formula?.score)+(zh?' · 类内名次 ':' · family rank ')+n(s.within_rank)+(zh?' · 选材次序 ':' · selection position ')+n(s.position)+' · '+label(reasons,s.reason,zh)+(s.sent_in_group==null?'':s.sent_in_group?(zh?' · 已送本组回答':' · sent for group'):(zh?' · 未送本组回答':' · withheld from group')));
+  if(s)point(parent,(zh?'研究类别 ':'Study family ')+label(families,s.family,zh)+(zh?' · 类内分 ':' · family score ')+n(s.class_score??s.formula?.score)+(zh?' · 类内名次 ':' · family rank ')+n(s.within_rank)+(zh?' · 选材次序 ':' · selection position ')+n(s.position)+' · '+label(reasons,s.reason,zh)+(s.sent_in_group==null?'':s.sent_in_group?(zh?' · 已入本组材料':' · included in group packet'):(zh?' · 未入本组材料':' · outside group packet')));
   if(reasons[r?.why])point(parent,label(reasons,r.why,zh));
  }
  function totals(groups){
@@ -33,7 +39,7 @@ const RetrievalReceipt = (() => {
    for(const id of ids)unique.add(id);memberships+=ids.size}
   return {unique:unique.size,memberships};
  }
- function run(parent,t,zh=true){if(t)point(parent,(zh?'全题达线 ':'Across groups: ')+t.memberships+(zh?' 组次，按证据去重 ':' memberships, ')+t.unique+(zh?' 条。':' unique items.'))}
+ function run(parent,t,zh=true,source){if(t&&Number.isInteger(t.memberships)&&Number.isInteger(t.unique))point(parent,(zh?'全题达线 ':'Across groups: ')+t.memberships+(zh?' 组次，按证据去重 ':' memberships, ')+t.unique+(zh?' 条。':' unique items.')+(source==='recorded'?(zh?'取自本次服务端汇总。':'Recorded by the retrieval service.'):(zh?'按各组完整达线清单复核。':'Calculated from complete group entries.')))}
  function budget(parent,b,zh=true){
   if(!b||!Object.keys(b).length)return;
   const box=document.createElement('details');parent.append(box);point(box,zh?'B 的实际输入预算':'Recorded B input budget','summary');
@@ -76,7 +82,7 @@ window.ClinicalResults = (() => {
     if (root.hidden) return;
     root.append(el("h2",tr("本次检索与出处","Evidence and sources for this run")));
     RetrievalReceipt.budget(root,data?.input_budget,zh);
-    RetrievalReceipt.run(root,RetrievalReceipt.totals(data?.groups),zh);
+    RetrievalReceipt.run(root,data?.fusion_totals??RetrievalReceipt.totals(data?.groups),zh,data?.fusion_totals?'recorded':'complete_rows');
     const effectiveRecall=data?.profile?.recall_policy;
     if(effectiveRecall?.effective==='native')root.append(el('p',tr('使用该算法原生召回通道','Using the native recall channels for this method')));
 
