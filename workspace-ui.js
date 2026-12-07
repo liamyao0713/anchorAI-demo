@@ -99,11 +99,17 @@ const CitationTrail=(()=>{
    const rules = {
      denominators:t('组别与分母','Groups and denominators'), participant_proportion:t('患者比例与事件数','Participant proportion and event count'),
      pooled_horizon:t('汇总分析的观察时间','Follow-up in the pooled analysis'), measurement_scope:t('实际测量的结局','Recorded measurement'),
-     table_abstract:t('表格与摘要的差异','Table and abstract discrepancy'), requested_long_term_scope:t('问题要求的长期观察','Requested long-term follow-up')};
-   return arr(r.citation_lineage.precision_edits).filter(e => e?.version === 'english-evidence-precision/1').map(e => {
+     table_abstract:t('表格与摘要的差异','Table and abstract discrepancy'), requested_long_term_scope:t('问题要求的长期观察','Requested long-term follow-up'), null_interval_abstract_wording:t('摘要报告的统计不确定性','Statistical uncertainty in the abstract'), serious_counts_abstract_wording:t('摘要报告的严重不良事件数量','Serious adverse-event counts in the abstract')};
+   return arr(r.citation_lineage.precision_edits).filter(e => ['english-evidence-precision/1','cited-abstract-precision/1'].includes(e?.version)).map(e => {
      const fields = [[t('调整内容','Change'), Object.hasOwn(rules,e.rule) ? rules[e.rule] : t('证据核对','Evidence check')]];
      for (const [key,label] of [['before',t('程序修订前','Before the rule ran')],['after',t('程序修订后','After the rule ran')],['pmid','PMID']]) {
        if (txt(e[key])) fields.push([label,e[key]]);
+     }
+     if(e.source_kind==='sent_paper_abstract'){
+       for(const s of arr(e.field_sources)) {
+         if(s?.pmid===e.pmid && Array.isArray(s.fields) && s.fields.length===1 && s.fields[0]==='abstract' && txt(s.text))
+           fields.push([t('送入本次回答的论文摘要原文','Paper abstract excerpt sent for this answer'),s.text]);
+       }
      }
      for (const q of arr(e.quote_rows)) {
        if (q && txt(q.quote)) fields.push([t('本次修订使用的原句','Quotation used for this edit'),q.quote]);
