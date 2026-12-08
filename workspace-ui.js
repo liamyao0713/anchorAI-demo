@@ -1207,7 +1207,7 @@ const CitationTrail=(()=>{
     });
     function fusionTau() {
       const value = document.getElementById("aw-fusion-tau").value.trim();
-      return value === "" ? "0.005" : value;
+      return value === "" ? "0.001" : value;
     }
 
     async function submitCurrentQuestion(retry = null) {
