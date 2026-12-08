@@ -9,13 +9,13 @@
   <link rel="stylesheet" href="cases.css?v=20261201-scores2">
   <script src="demo-cases.js?v=20261201-scores2" defer></script>
   <script src="demo-replay.js?v=20261201-scores2" defer></script>
-  <script src="workspace-api.js?v=rrf-entry-1" defer></script>
+  <script src="workspace-api.js?v=default-scheme-1" defer></script>
   <script src="workspace-adapter.js?v=20261201-scores2" defer></script>
   <script src="workspace-state.js?v=20261202-review-outcome" defer></script>
   <script src="workspace-export.js?v=20261201-scores2" defer></script>
   <script src="anchor-review.js?v=citation-lineage1" defer></script>
   <script src="clinical-results.js?v=rrf-entry-1" defer></script>
-  <script src="workspace-ui.js?v=rrf-entry-1" defer></script>
+  <script src="workspace-ui.js?v=default-scheme-1" defer></script>
 </head>
 <body class="anchor-workspace-mode">
 <main id="anchor-workspace" class="aw-shell" data-run-state="idle" data-ui-language="en">
@@ -204,33 +204,10 @@
       <!-- 这一排只放推理模式开关。粘贴模式只有一个入口，就是 A 框栏头里的
            「粘贴答案」；三栏模式下 A 框栏头那排会被搬到这里来（搬到开关**之前**），
            于是「粘贴答案 / 选模型 / 推理模式」最终在同一行。 -->
+      <!-- 2026-12-08 默认方案：召回、拆分、选材和各项开关固定在 workspace-ui.js 的 FIXED_RETRIEVAL，
+           网页只留全库入围下限。 -->
       <div class="aw-search-options" style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
-        <label for="aw-retrieval" data-i18n="retrievalMethod">Evidence search</label>
-        <select id="aw-retrieval" class="aw-select">
-          <option value="rrf">RRF</option><option value="qwen3e4b">Qwen3-Embedding-4B</option>
-          <option value="bgem3">BGE-M3</option><option value="bgerr">BGE reranker</option>
-          <option value="fts_fix">FTS5</option>
-          <option value="base" data-i18n="medcptBaseline">MedCPT baseline (S ranking)</option>
-        </select>
-        <details style="flex-basis:100%;padding:.4rem;max-width:100%">
-          <summary>Evidence selection · 证据选材</summary>
-          <p>Intervention matching and conservative replacement default to on. Disease-first retrieval is optional and defaults to off. Without a recognized disease the full library is used. Background is listed separately and cannot support an answer on its own.<br>干预匹配与保守替换默认开，病种优先默认关。未识别病种时沿用全库。背景另列，不送答。使用个人配置时沿用其设置。</p>
-          <label for="aw-disease-first">Limit by disease before retrieval · 病种优先（默认关）</label><select id="aw-disease-first" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select><details><summary>Untagged studies · 未标病种</summary>Only when disease-first and untagged studies are allowed. Off keeps fallback only. 仅在病种优先且允许未标时适用，关闭时仅作空组候补。<label for="aw-disease-unknown">Include alongside matches · 与匹配项共同竞争</label><select id="aw-disease-unknown" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select></details><label for="aw-required">Group eligibility · 按组准入</label>
-          <small>With Jev on, require a relevant decision. With Jev off, use the original arm checks. Turn eligibility off to skip this gate. Relevance alone does not establish a finding.<br>Jev 和准入均开启时要求明确相关。仅关闭 Jev 时沿用原干预臂规则。关闭准入可跳过这一步。相关性仍需结合原文核对。</small>
-          <label for="aw-jev">Jev screening · Jev 筛选</label><select id="aw-jev" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select><label for="aw-required">Require a match · 要求匹配</label>
-          <select id="aw-required" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select>
-          <label for="aw-swap">Conservative replacement · 保守替换</label>
-          <select id="aw-swap" class="aw-select"><option value="">Inherit · 沿用</option><option value="on">On · 开</option><option value="off">Off · 关</option></select>
-        </details>
-        <label for="aw-selection_policy">Material selection · 选材顺序</label><select id="aw-selection_policy" class="aw-select"><option value="">Inherit · 沿用配置（默认按组排序）</option><option value="native">Group ranking · 按组内排序</option><option value="type_only">Correct study type for each comparison · 只按本条比较校正研究类型</option><option value="priority">Prioritize by question type · 沿用研究类型、按题型优先取材</option><option value="corrected_priority">Correct study type and prioritize by question type · 校正研究类型后按题型优先取材</option><option value="family">Score within study types and prioritize by question type · 按文献类型评分、按问题类型优先取材</option></select>
-        <label for="aw-recall_policy">Retrieval scope · 召回范围</label><select id="aw-recall_policy" class="aw-select"><option value="">Inherit · 沿用配置（RRF 默认全库融合）</option><option value="full_rrf">Full-library fusion then reranking (RRF) · 全库双路融合达线后精排（RRF）</option><option value="native">Original candidate limits · 按所选算法原候选数（默认每路 120）</option></select>
-        <label for="aw-fusion-tau">Fusion threshold · 全库入围下限（含等号）</label><input id="aw-fusion-tau" type="number" min="0" max="0.03278688524590164" step="any" placeholder="0.0005" aria-describedby="aw-rrf-help"><small id="aw-rrf-help">RRF ranks all qualifying entries before evidence selection. Other algorithms use their own retrieval paths. RRF 默认将全库达线条目全部送入精排。原候选数方案和其他算法沿用各自通道。</small>
-        <label for="aw-pico-mode" data-i18n="picoChoice">PICO extraction</label>
-        <select id="aw-pico-mode" class="aw-select">
-          <option value="direct" data-i18n="picoDirect">Direct</option>
-          <option value="typed" data-i18n="picoTyped">By question type</option>
-          <option value="mesh" data-i18n="picoMesh">By MeSH category</option>
-        </select>
+        <label for="aw-fusion-tau">Fusion threshold · 全库入围下限（含等号）</label><input id="aw-fusion-tau" type="number" min="0" max="0.03278688524590164" step="any" value="0.005" placeholder="0.005" aria-describedby="aw-rrf-help"><small id="aw-rrf-help">Full-library entries whose fused RRF score is at or above this value go on to scoring and selection. Default 0.005. 全库两路融合分不低于此值的条目进入打分与选材，默认 0.005。</small>
       </div>
       <div class="aw-paste-row">
         <div id="aw-reasoning-control" class="aw-reasoning-control">

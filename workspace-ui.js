@@ -147,10 +147,10 @@ const CitationTrail=(()=>{
      return fields;
    });
  }
- function relocationHtml(r, zh=true) {
+ function relocationHtml(r, zh=true, rules=true) {
    const rows = relocationRows(r, zh);
    const title = zh ? '同篇论文中的效应归属与引句位置' : 'Effect attribution and quotation location within the paper';
-   const policies=policyFields(r,zh);
+   const policies=rules?policyFields(r,zh):[];
    return evidenceSection(title,rows)+(policies.length?evidenceSection(zh?'本次英文校正规则':'English correction rules for this run',[policies]):'')+evidenceSection(zh?'模型草稿后的程序修订':'Rule-based edits after the model draft',recordedEdits(r,zh));
  }
  function relocationMarkdown(r, zh=true) {
@@ -1196,16 +1196,19 @@ const CitationTrail=(()=>{
       window.scrollTo({ top: Math.max(0, top), behavior });
     }
 
-    function syncFusionInput() {
-      const profile = document.getElementById("aw-retrieval");
-      const policy = document.getElementById("aw-recall_policy");
-      const input = document.getElementById("aw-fusion-tau");
-      input.disabled = profile.value !== "rrf" || policy.value === "native";
-      policy.disabled = profile.value !== "rrf";
+    // 2026-12-08 默认方案（用户确认）：RRF 全库两路融合召回，按问题类型拆 PICO/PECO，同类文献内部打分、
+    // 按问题类型倾向取材；Jev 筛选开、要求匹配开、保守替换开、病种优先关。每组 15 条，全题最多 240 条。
+    // 网页只让改全库入围下限，其余固定发给后端；服务端自身的默认值不变。
+    const FIXED_RETRIEVAL = Object.freeze({
+      retrievalProfile: "rrf", recall_policy: "full_rrf", selection_policy: "family", picoMode: "typed", global_items: 240,
+    });
+    const FIXED_RULES = Object.freeze({
+      jev_enabled: "on", disease_first: "off", disease_include_untagged: "off", intervention_required: "on", pico_swap: "on",
+    });
+    function fusionTau() {
+      const value = document.getElementById("aw-fusion-tau").value.trim();
+      return value === "" ? "0.005" : value;
     }
-    document.getElementById("aw-retrieval").addEventListener("change", syncFusionInput);
-    document.getElementById("aw-recall_policy").addEventListener("change", syncFusionInput);
-    syncFusionInput();
 
     async function submitCurrentQuestion(retry = null) {
       const question = refs.questionInput.value.trim();
@@ -1240,12 +1243,9 @@ const CitationTrail=(()=>{
       const model = selectedModel();
       const rawAnswer = pasteModeOn() ? refs.pasteInput.value.trim() : "";
       lastRequest = retry || {
-        selection_policy: document.getElementById("aw-selection_policy").value,
-        recall_policy: document.getElementById("aw-recall_policy").value,
-        fusion_tau: document.getElementById("aw-fusion-tau").disabled ? "" : document.getElementById("aw-fusion-tau").value,
-        selectionRules: {jev_enabled:document.getElementById("aw-jev")?.value,disease_first:document.getElementById("aw-disease-first")?.value,disease_include_untagged:document.getElementById("aw-disease-unknown")?.value,intervention_required:document.getElementById("aw-required")?.value,pico_swap:document.getElementById("aw-swap")?.value},
-        retrievalProfile: document.getElementById("aw-retrieval").value,
-        picoMode: document.getElementById("aw-pico-mode").value,
+        ...FIXED_RETRIEVAL,
+        selectionRules: { ...FIXED_RULES },
+        fusion_tau: fusionTau(),
         apiBase, question, model, rawAnswer, anchorReasoning,
       };
 
@@ -2731,15 +2731,11 @@ const CitationTrail=(()=>{
       renderReviewProse(refs.reviewTrackView, Review.parseTrack(review.bTrack, review.references,mapped), idPrefix);
       renderReviewProse(refs.reviewCleanView, Review.parseClean(review.bClean, review.references,mapped), idPrefix);
       renderReviewReferences(review.references, idPrefix);
-      if(original?.citation_lineage || CitationTrail.relocated(original).length || CitationTrail.policyFields(original,true).length){
+      // 2026-12-08：页面不再显示「原答引用与终稿编号」「本次英文校正规则」和沿用编号提示，导出照旧完整。
+      const trail=original?CitationTrail.relocationHtml(original,currentUiLanguage==="zh",false):"";
+      if(trail){
         const box=document.createElement("div");box.id="citationTrailView";
-        box.innerHTML=CitationTrail.html(original,currentUiLanguage==="zh")+CitationTrail.relocationHtml(original,currentUiLanguage==="zh");
-        const uncertain=(original.citation_lineage?.events||[]).filter(e=>e?.action==="review"||e?.action==="retain");
-        if(mapped&&uncertain.length){
-          const note=document.createElement("p");
-          note.textContent=currentUiLanguage==="zh"?"部分编号沿用原答。改文后引文可能错位，请核对原句与书目。":"Some citations were carried forward. Check their position and sources after editing.";
-          box.prepend(note)
-        }
+        box.innerHTML=trail;
         refs.reviewReferences.after(box)
       }
       renderReviewCards(review.cards, review.completed);

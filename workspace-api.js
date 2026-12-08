@@ -4,7 +4,8 @@
   const DEFAULT_API_BASE_URL = "https://api.882498.xyz";
   const API_STORAGE_KEY = "ANCHOR_API_BASE_URL";
   const MODELS_PATH = "/api/models";
-  const REQUEST_TIMEOUT_MS = 180000;
+  // 不开推理时后端预算是 ANCHOR_V6_REQUEST_TIMEOUT_SECONDS（2026-12-08 起默认 300 秒），同样留 30 秒余量。
+  const REQUEST_TIMEOUT_MS = 330000;
   // 开了推理模式的那一次要等更久：后端给这种请求的总预算是
   // ANCHOR_V6_REASONING_REQUEST_TIMEOUT_SECONDS（默认 300 秒）。浏览器这一侧的
   // 中断计时器必须比它**长**，否则后端还在跑、本地已经把请求掐了——用户看到的是
@@ -255,6 +256,7 @@
     }
     if (options.retrievalProfile) body.retrieval_profile = options.retrievalProfile;
     if (options.picoMode) body.pico_mode = options.picoMode;
+    if (Number.isInteger(options.global_items)) body.global_items = options.global_items;
     const pasted = typeof options.rawAnswer === "string" ? options.rawAnswer.trim() : "";
     if (pasted) body.raw_answer = pasted;
     // 推理模式和上面两个不一样：**总是**发，而且发的是布尔。界面上它是一个有
