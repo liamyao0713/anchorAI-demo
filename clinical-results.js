@@ -7,6 +7,90 @@ var RetrievalReceipt = (() => {
  const phases={channels_fusion_and_loading:['全库双路检索、入口融合及加载','Full-index recall, fusion and loading'],native_scoring:['原生精排','Native scoring'],selection_order:['选材次序','Selection ordering'],postrank_review:['精排后组内核验','Post-ranking review'],citation_scoring:['原答补引评分','Citation scoring'],citation_review:['原答引用核验','Citation review'],recall_cache_read:['读取召回缓存','Recall cache read'],score_cache_read:['读取评分缓存','Scoring cache read']};
  function point(parent,text,tag='p'){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
  const label=(map,x,zh)=>map[x]?.[zh?0:1]??x??(zh?'未记录':'unrecorded');
+ const capReasons={
+  "already_full": [
+    "初选已达到本组目标",
+    "Baseline already met the group target"
+  ],
+  "target_reached": [
+    "补选已达到本组目标",
+    "Additional selections met the group target"
+  ],
+  "no_reviewed_candidate": [
+    "没有其余已复核且可用的条目",
+    "No further reviewed, eligible item"
+  ],
+  "global_budget": [
+    "已达整题非原引用条数上限",
+    "The question-wide noncitation limit was reached"
+  ],
+  "native_paper_limit": [
+    "受另行配置的每篇自选上限限制",
+    "A separately configured per-paper selection limit was reached"
+  ],
+  "same_value_cluster": [
+    "相同数值簇去重后没有更多可选项",
+    "No further eligible item after deduplicating value clusters"
+  ],
+  "shared_paper_capacity": [
+    "受整题共享篇额限制",
+    "Limited by the shared per-paper allowance"
+  ],
+  "reviewed_candidates_exhausted": [
+    "本组已复核且可用的条目用尽",
+    "All reviewed, eligible items in this group were exhausted"
+  ]
+};
+ const reviewStops={
+  "filled": [
+    "已达到复核选材条件",
+    "Review requirements were met"
+  ],
+  "depth": [
+    "达到当次复核深度上限",
+    "The recorded review-depth limit was reached"
+  ],
+  "exhausted": [
+    "候选序列已看完",
+    "The candidate sequence was exhausted"
+  ],
+  "jev_service_failure": [
+    "Jev 服务故障，复核中止",
+    "Review stopped after a Jev service failure"
+  ]
+};
+
+ function paperCap(parent,review,zh){
+  const c=review?.paper_cap;
+  if(!c)return;
+  const say=(cn,en)=>point(parent,zh?cn:en);
+  const n=value=>Number.isSafeInteger(value)&&value>=0?value:(zh?'未记录':'unrecorded');
+  if(c.version!=='dynamic-paper-cap/1'){
+   if(!Number.isSafeInteger(c.cap)||c.cap<0)return;
+   if(c.version==='paper-cap/1'&&c.scope==='question_distinct_items'){
+    if(c.cap===0)say('当次自选未设每篇条数上限。','No per-paper item limit was set for this run.');
+    else say('当次自选：整题各组共享，每篇最多 '+c.cap+' 个不同证据条目。','Recorded selection: up to '+c.cap+' distinct items per paper, shared across groups.');
+   }else say('当次记录的每篇额度：'+c.cap+'。','Recorded per-paper limit: '+c.cap+'.');
+   return;
+  }
+  const added=Array.isArray(c.added)?c.added.length:null;
+  say('本组自选（送答裁剪前）：初选 '+n(c.baseline_count)+' 条，补选 '+n(added)+' 条，共 '+n(c.selected_count)+' 条；本组目标 '+n(c.target)+' 条。',
+      'Group selection before packet trimming: '+n(c.baseline_count)+' baseline + '+n(added)+' additional = '+n(c.selected_count)+' selected; group target '+n(c.target)+'.');
+  say('按论文去重计额：初始每篇 '+n(c.base_cap)+' 条，本次整题各组共享上限 '+n(c.cap)+' 条，本组补选所需共享篇额 '+n(c.effective_cap)+' 条（含初始额度）。',
+      'Distinct evidence per paper: baseline '+n(c.base_cap)+', final shared limit '+n(c.cap)+' across the question, allowance needed by this group '+n(c.effective_cap)+' (including the baseline).');
+  if(added>0&&c.added_roles){
+   const roles=c.added.map(id=>c.added_roles[id]);
+   if(roles.every(role=>['confirmed','floor','uncertain'].includes(role))){
+    const count=role=>roles.filter(x=>x===role).length;
+    say('补选构成：明确相关 '+count('confirmed')+' 条，按文献类型保留 '+count('floor')+' 条，按原规则可递补的未定类 '+count('uncertain')+' 条。',
+        'Additional selections: '+count('confirmed')+' confirmed relevant, '+count('floor')+' retained by study type, '+count('uncertain')+' eligible reserves under the recorded uncertainty rule.');
+   }
+  }
+  if(Number.isSafeInteger(c.extra_jev_calls)&&c.extra_jev_calls>=0)say('补选阶段新增 Jev 调用 '+c.extra_jev_calls+' 次。','Additional Jev calls during allocation: '+c.extra_jev_calls+'.');
+  if(c.reason){const reason=capReasons[c.reason];say('本组补选结果：'+(reason?.[0]??'已记录其他限制')+'。','Group selection outcome: '+(reason?.[1]??'Other recorded constraint')+'.');}
+  const stop=review.stop??c.stop;
+  if(stop){const value=reviewStops[stop];say('排后复核：'+(value?.[0]??'原记录给出其他停止原因')+'。','Post-ranking review: '+(value?.[1]??'Other recorded stopping condition')+'.');}
+ }
  function group(parent,g,zh=true){
   const f=g?.fusion_entry,s=g?.selection_policy;
   const line=(cn,en)=>point(parent,zh?cn:en);
@@ -20,12 +104,17 @@ var RetrievalReceipt = (() => {
     for(const [key,name] of times)point(block,name[zh?0:1]+' · '+f.timings_ms[key].toLocaleString(zh?'zh-CN':'en-US',{maximumFractionDigits:3})+' ms');
     point(block,zh?'来源：本次检索引擎在本组各环节累计的实测时间。':'Source: elapsed time accumulated by the retrieval engine for each stage in this group.','small');}
   }
+  paperCap(parent,g?.postrank_review,zh);
   if(s?.effective){
    const extra=s.requested!==s.effective? (' · '+(zh?'请求 ':'Requested ')+label(modes,s.requested,zh)+' · '+(s.reason??'')):'';
    line('实际选材：'+label(modes,s.effective,true)+extra,'Effective selection: '+label(modes,s.effective,false)+extra);
   }
  }
- function item(parent,r,zh=true){
+ function item(parent,r,zh=true,group){
+  const cap=group?.postrank_review?.paper_cap;
+  if(cap?.version==='dynamic-paper-cap/1'&&Array.isArray(cap.added)&&cap.added.includes(r?.id)){
+   point(parent,zh?'本组补选：按整题共享篇额从本组已复核的可用条目中补入（送答裁剪前）。':'Additional group selection from reviewed, eligible items under the shared paper allowance, before packet trimming.');
+  }
   const f=r?.fusion_entry, s=r?.study_selection, n=x=>x??'—';
   if(f)point(parent,(zh?'全库入口 · 向量第 ':'Index entry · dense #')+n(f.dense_rank)+(zh?'，词法第 ':' · lexical #')+n(f.lexical_rank)+(zh?'，入口融合分 ':' · entry fusion ')+n(f.score)+(zh?'，入口第 ':' · entry #')+n(f.rank));
   if(s)point(parent,(zh?'研究类别 ':'Study family ')+label(families,s.family,zh)+(zh?' · 类内分 ':' · family score ')+n(s.class_score??s.formula?.score)+(zh?' · 类内名次 ':' · family rank ')+n(s.within_rank)+(zh?' · 选材次序 ':' · selection position ')+n(s.position)+' · '+label(reasons,s.reason,zh)+(s.sent_in_group==null?'':s.sent_in_group?(zh?' · 已入本组材料':' · included in group packet'):(zh?' · 未入本组材料':' · outside group packet')));
@@ -255,7 +344,7 @@ function backgroundView(parent,groups,opts,zh=true){
       const detail = details((verificationRank?tr("仅核引 · 核引名次 ","Citation check only · citation rank ")+(trace.rank??"—")+" · ":trace?.rank != null ? "#" + trace.rank + " · " : row?.rank!=null ? "#"+row.rank+" · " : "") + title +
         (trace ? " · "+(verificationRank?tr("核引 S","Citation S"):trace.kind || tr("排序分","Ranking score"))+" "+number(trace.ranking_score) : ""));
       const origin=el("p",(found?.item?.item_id || id) + (row?.article_id ? " · "+row.article_id : ""));
-      if(trace?.stage!=="citation_only" && !verificationRank)RetrievalReceipt.item(detail,row,zh);
+      if(trace?.stage!=="citation_only" && !verificationRank)RetrievalReceipt.item(detail,row,zh,group);
       const pmid=String(found?.paper?.pmid || row?.pmid || "");
       if (/^[0-9]+$/.test(pmid)) {
         const paperLink=el("a","PMID "+pmid);paperLink.href="https://pubmed.ncbi.nlm.nih.gov/"+pmid+"/";
