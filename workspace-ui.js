@@ -1205,9 +1205,104 @@ const CitationTrail=(()=>{
     const FIXED_RULES = Object.freeze({
       jev_enabled: "on", disease_first: "off", disease_include_untagged: "off", intervention_required: "on", pico_swap: "on",
     });
+    // Keep the old raw field and the original payload contract. Old HTML or old JS
+    // can still submit a raw value while a static release propagates.
+    const rawTau = document.getElementById("aw-fusion-tau");
+    const displayTau = document.getElementById("aw-fusion-score");
+    const defaultTau = "0.001";
+    const scoreFromRaw = x => 1 + 9406089 * x / (100 + 91961 * x);
+    const rawLimit = 2 / 61;
+    let tauInput = rawTau;
+
     function fusionTau() {
-      const value = document.getElementById("aw-fusion-tau").value.trim();
-      return value === "" ? "0.001" : value;
+      return rawTau.value.trim() || defaultTau;
+    }
+
+    // The server compares Fraction(str(tau)) against reciprocal ranks. Convert
+    // the decimal the reader typed, and keep equal scores on the admitted side.
+    function fractionOfDecimal(text) {
+      const [mantissa, exp = "0"] = text.toLowerCase().split("e");
+      const places = (mantissa.split(".")[1] || "").length - Number(exp);
+      const digits = BigInt(mantissa.replace(".", ""));
+      return places >= 0 ? [digits, 10n ** BigInt(places)] : [digits * 10n ** BigInt(-places), 1n];
+    }
+    function rawFromScore(text) {
+      const [n, d] = fractionOfDecimal(text);
+      if (n < d || n > 100n * d) return null;
+      const num = 100n * (n - d);
+      const den = 9498050n * d - 91961n * n;
+      if (!num) return "0";
+      const digits = 40 + text.length;
+      let raw = Number(String(num * 10n ** BigInt(digits) / den) + "e-" + digits);
+      if (raw === 0) return null;
+      const [rn, rd] = fractionOfDecimal(String(raw));
+      if (rn * den > num * rd) {
+        const bits = new DataView(new ArrayBuffer(8));
+        bits.setFloat64(0, raw);
+        bits.setBigUint64(0, bits.getBigUint64(0) - 1n);
+        raw = bits.getFloat64(0);
+      }
+      return raw > 0 ? String(raw) : null;
+    }
+
+    if (displayTau && rawTau) {
+      const valueLabel = document.getElementById("aw-tau-value");
+      let presented, stored;
+      function showRaw() {
+        const text = fusionTau();
+        const value = Number(text);
+        if (!Number.isFinite(value) || value < 0 || value > rawLimit) {
+          displayTau.value = "";
+          displayTau.setCustomValidity("原始值越界，请恢复默认。");
+          valueLabel.textContent = "—";
+          return;
+        }
+        stored = text;
+        // Format only the display. Leaving it untouched round-trips the cached raw decimal.
+        presented = String(Number((scoreFromRaw(value)).toFixed(12)));
+        displayTau.value = presented;
+        displayTau.setCustomValidity("");
+        valueLabel.textContent = text;
+      }
+      function readScore() {
+        displayTau.setCustomValidity("");
+        const text = displayTau.value.trim();
+        const valid = displayTau.validity.valid && text.length <= 128;
+        const raw = !valid ? null : (text === "" ? defaultTau : rawFromScore(text));
+        if (raw === null) {
+          displayTau.setCustomValidity("请输入 1–100 之间的门槛分。Enter a score from 1 to 100.");
+          valueLabel.textContent = "—";
+          return;
+        }
+        rawTau.value = raw;
+        stored = raw;
+        presented = text;
+        valueLabel.textContent = raw;
+      }
+      function syncScore() {
+        if (displayTau.value !== presented || displayTau.validity.badInput) readScore();
+        else if (fusionTau() !== stored) showRaw();
+      }
+      displayTau.addEventListener("input", readScore);
+      displayTau.addEventListener("change", syncScore);
+      displayTau.addEventListener("blur", () => {
+        if (!displayTau.value && displayTau.validity.valid) showRaw();
+      });
+      for (const event of ["input", "change"]) rawTau.addEventListener(event, showRaw);
+      document.getElementById("aw-fusion-reset").addEventListener("click", () => {
+        rawTau.value = defaultTau;
+        showRaw();
+        displayTau.focus();
+      });
+      rawTau.form.addEventListener("reset", () => queueMicrotask(showRaw));
+      window.addEventListener("pageshow", syncScore);
+      rawTau.form.addEventListener("submit", syncScore, true);
+      showRaw();
+      document.getElementById("aw-rrf-legacy").style.display = "none";
+      rawTau.disabled = true;
+      displayTau.disabled = false;
+      document.getElementById("aw-rrf-scale").hidden = false;
+      tauInput = displayTau;
     }
 
     async function submitCurrentQuestion(retry = null) {
@@ -1226,7 +1321,7 @@ const CitationTrail=(()=>{
         return;
       }
 
-      if (!retry && !document.getElementById("aw-fusion-tau").reportValidity()) return;
+      if (!retry && !tauInput.reportValidity()) return;
       lastQuestion = question;
       clearInlineError();
       userCancelled = false;
