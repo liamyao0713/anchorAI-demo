@@ -207,7 +207,7 @@
       <!-- 2026-12-08 默认方案：召回、拆分、选材和各项开关固定在 workspace-ui.js 的 FIXED_RETRIEVAL，
            网页只留全库入围下限。 -->
       <div class="aw-search-options" style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
-        <div id="aw-rrf-legacy" style="display:contents">
+        <div id="aw-rrf-legacy" hidden style="display:none">
           <label for="aw-fusion-tau">Fusion threshold · 全库入围下限（含等号）</label><input id="aw-fusion-tau" type="number" min="0" max="0.03278688524590164" step="any" value="0.001" placeholder="0.001" aria-describedby="aw-rrf-help"><small id="aw-rrf-help">Full-library entries whose fused RRF score is at or above this value go on to scoring and selection. Default 0.001. 全库两路融合分不低于此值的条目进入打分与选材，默认 0.001。</small>
         </div>
         <div id="aw-rrf-scale" hidden style="width:100%">
@@ -215,12 +215,12 @@
             <label for="aw-fusion-score" style="font-weight:600">Fusion threshold · 全库入围门槛</label>
             <span style="display:inline-flex;align-items:center;gap:.35rem">
               <input id="aw-fusion-score" type="number" min="1" max="100" step="any" inputmode="decimal"
-                value="50" placeholder="50" autocomplete="off" aria-describedby="aw-score-help aw-tau-value"
+                value="50" placeholder="50" autocomplete="off" aria-describedby="aw-score-help"
                 style="width:8.25em;max-width:45vw;padding:6px 8px;border:1px solid #92a9b9;border-radius:6px;background:#fff;color:#1b3244;font-size:16px;font-variant-numeric:tabular-nums" disabled>
               <span aria-hidden="true">/ 100</span>
             </span>
             <button id="aw-fusion-reset" class="aw-ghost-button" type="button" style="font-size:13px;padding:5px 10px">Reset · 恢复默认</button>
-            <small style="overflow-wrap:anywhere;font-variant-numeric:tabular-nums">Raw RRF · 原始值 <output id="aw-tau-value" for="aw-fusion-score">0.001</output></small>
+            <output id="aw-tau-value" hidden aria-hidden="true"></output>
           </div>
           <small id="aw-score-help" style="display:block;margin-top:.35rem;line-height:1.55">1–100，支持小数，默认 50。融合分达到门槛即入围，分值越高筛选越严。采用非线性刻度。<br>Scores at or above the threshold qualify. Higher values narrow the candidate pool.</small>
         </div>
